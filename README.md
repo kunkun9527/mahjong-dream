@@ -45,7 +45,7 @@ The original 3D anime-style client, characters, voices and table animations are 
   - **Export / Import**: save your progress as a JSON file or load one. The same file works in the offline version.
   - **New Account**: start over.
   - Editing is locked during a match. Finish or leave the match first.
-- Refreshing the page in the middle of a match ends that match, but your save is kept. The offline version below can resume a match after a refresh.
+- Both versions can resume a match after a refresh. If you leave for over five minutes, the AI finishes the match instead. Use one game tab in the browser version: a tab with an older save cannot persist further progress.
 
 ## Offline Version (Windows)
 
@@ -75,7 +75,7 @@ Want to see a specific win animation without waiting for it? Double-click **`dem
 
 The reconnect banner has an **Export diagnostics** button. You can also run `__mjmock.exportLogs()` in the browser developer console. Logs stay local and include clock lifecycle, request results, reconnect/sync events and frontend errors; the browser history is bounded, so export soon after a problem. The offline launcher also keeps the server log under `logs/`. Default logs omit AI calculations, empty claim-window bookkeeping, historical replay details, Unity/SDK progress and duplicate exported page entries. Unknown warnings/errors remain recorded. For detailed diagnostics, set `MJ_DEBUG=1` for the Node backend and add `mjDebug=1` to the game URL for the page/static backend; no remote upload is used.
 
-The local backend owns the countdown: each hand's dealer opening has 8 seconds plus a shared 20-second bank, starting after the foreground hand becomes actionable and has a paint opportunity. Other decisions have 5 seconds plus the remaining bank. An empty bank shows only the white base countdown, not 5+0; the bank part is yellow. Background play continues without waiting for animation frames; only real disconnections freeze it. A new page re-enters the table before replaying; same-page recovery may use a snapshot. Both paths wait for Unity's actual consumption confirmation. The hash-pinned derived client preserves the original Unity files. Controlled Edge tests cover close/reopen recovery on both hosts; full OS suspension, natural robbing-kan/north windows and mobile remain unverified. See [current status](docs/handoff.md).
+The local backend owns the countdown: each hand's dealer opening has 8 seconds plus a shared 20-second bank, starting after the foreground hand becomes actionable and has a paint opportunity. Other decisions have 5 seconds plus the remaining bank. An empty bank shows only the white base countdown, not 5+0; the bank part is yellow. Background play continues without waiting for animation frames; only real disconnections freeze it. A new page re-enters the table before replaying; same-page recovery may use a snapshot. Both paths wait for Unity's actual consumption confirmation. Reloading after a normal page exit preserves the spent base and bank time for the current decision; replay itself does not charge time. The hash-pinned derived client preserves the original Unity files. Controlled Edge tests cover close/reopen recovery on both hosts; full OS suspension, natural robbing-kan/north windows and mobile remain unverified. See [current status](docs/handoff.md).
 
 ## FAQ
 

@@ -102,12 +102,16 @@
     console.warn('[web-host] Save file corrupt; backed up and created a new profile');
   }
 
-  function readSaved() {
+  function readSaveText() {
     var raw = localStorage.getItem(STORAGE_KEY);
     if (!raw && (raw = localStorage.getItem(LEGACY_KEY))) {
       localStorage.setItem(STORAGE_KEY, raw);
       localStorage.removeItem(LEGACY_KEY);
     }
+    return raw;
+  }
+
+  function readSaved(raw) {
     if (!raw) return null;
     try { return JSON.parse(raw); }
     catch (e) {
@@ -122,15 +126,27 @@
     }, Promise.resolve()).then(function () {
       var mj = window.__mj;
       mj.server.quiet(!debug);
-      var host = null, timer = null;
-      function write() {
+      var host = null, timer = null, savedRaw = readSaveText(), saveConflict = null;
+      function write(urgent) {
         clearTimeout(timer);
         timer = null;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(host.snapshot()));
+        if (!saveConflict) {
+          var next = JSON.stringify(host.snapshot());
+          // A different page saved since we loaded or last saved. This page's in-memory profile is stale.
+          if (localStorage.getItem(STORAGE_KEY) !== savedRaw) {
+            saveConflict = new Error('Another tab changed the save. Reload this tab before saving again.');
+            console.warn('[web-host] ' + saveConflict.message);
+          } else {
+            localStorage.setItem(STORAGE_KEY, next);
+            savedRaw = next;
+          }
+        }
+        if (urgent && saveConflict) throw saveConflict;
       }
       // Match callbacks and every client message batch their writes; save-editor writes are immediate and may throw.
       function persist(urgent) {
-        if (urgent) return write();
+        if (urgent) return write(true);
+        if (saveConflict) return;
         clearTimeout(timer);
         timer = setTimeout(function () {
           try { write(); } catch (e) { console.error('[web-host] Save failed', e); }
@@ -143,11 +159,11 @@
         });
       }
       var changed;
-      host = createHost(readSaved());
+      host = createHost(readSaved(savedRaw));
       try { changed = host.load(); }
       catch (e) {
         // Valid JSON whose lobby data cannot be loaded.
-        backupCorrupt(localStorage.getItem(STORAGE_KEY));
+        backupCorrupt(savedRaw);
         host = createHost(null);
         changed = host.load();
       }
@@ -176,7 +192,7 @@
         return result;
       };
       window.addEventListener('pagehide', function () {
-        if (timer) {
+        if (host.touch() || timer) {
           try { write(); } catch (e) { console.error('[web-host] Save failed', e); }
         }
       });

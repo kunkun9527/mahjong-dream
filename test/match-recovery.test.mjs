@@ -197,13 +197,28 @@ test('page reload: the match is rebuilt from the record; after 20162 and replay 
   assert.ok(record.table.robots.every((r) => NPCS.some((npc) => npc.id === r.npc && npc.nick === r.nick)));
   const expected = { hand: engine.players.map((p) => p.hand.slice()), discards: engine.players.map((p) => p.discards.slice()),
     remain: engine.remain, kind: engine._pending.kind, scores: engine.players.map((p) => p.score) };
+  const profile = createDefaultProfile();
+  profile.activeMatch = { ...record, lastSeen: Date.now() };
+  const host = createProfileHost(mock, profile, { persist() {} });
+  host.attach(session);
+  const actualNow = Date.now.bind(Date);
+  let offset = 0;
+  t.mock.method(Date, 'now', () => actualNow() + offset);
+  const id = engine.humanClockState().id;
+  assert.equal(engine.markHumanReady(id), true);
+  offset += 9_200; // Time spent thinking before the page was reloaded, including shared spare time.
+  session.suspend();
+  const expectedClock = engine.humanClockState();
+  assert.equal(expectedClock.baseMs, 0);
+  assert.ok(expectedClock.extraMs < 20_000);
+  const saved = JSON.parse(JSON.stringify(host.snapshot().activeMatch));
   session.destroy(); // the page is gone
 
   const restored = mock.createSession();
   t.after(() => restored.destroy());
   const ws = socket();
   restored.resume(ws);
-  const ready = mock.restoreMatch(restored, JSON.parse(JSON.stringify(record)));
+  const ready = mock.restoreMatch(restored, saved);
   assert.equal(restored.tableId, 1, 'the match marker is present before login');
   // The client asks before the replay has caught up: the answer waits.
   assert.deepEqual(mock.dispatch(restored, P.W().v(2, 20162).v(11, 3).s(3, new Uint8Array()).bytes()), []);
@@ -214,6 +229,7 @@ test('page reload: the match is rebuilt from the record; after 20162 and replay 
   assert.equal(engine2.remain, expected.remain);
   assert.deepEqual(engine2.players.map((p) => p.score), expected.scores);
   assert.equal(engine2._pending?.kind, expected.kind);
+  assert.deepEqual(engine2.humanClockState(), expectedClock, 'a new page keeps the exact unspent time of the open window');
   await until(() => ws.frames.some((f) => f[2] === 20163));
   const reply = P.dict(ws.frames.find((f) => f[2] === 20163)[3]);
   assert.ok(reply[4], '20163 carries the table');
@@ -227,7 +243,7 @@ test('page reload: the match is rebuilt from the record; after 20162 and replay 
   assert.equal(restored.ackClientSync(ws.controls.find((message) => message.phase === 'end'), ws), true);
   assert.equal(restored.replaying, false);
   assert.equal(engine2.humanPresent, true, 'online again after client sync');
-  assert.equal(engine2.humanClockState().running, false, 'the rebuilt window still waits for the hand-actionable signal');
+  assert.deepEqual(engine2.humanClockState(), expectedClock, 'replay time is free, and the rebuilt window still waits for the hand-actionable signal');
   assert.equal(restored.clientControl({ mjClockReady: engine2.humanClockState().id }, ws), true);
   assert.equal(engine2.humanClockState().running, true);
   restored.destroy();

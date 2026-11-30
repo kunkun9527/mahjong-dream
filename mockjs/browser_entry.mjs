@@ -61,8 +61,9 @@ var RiichiSession = class {
       selfLoveLevel: opts.selfLoveLevel || 0,
       // Seat → real userID; must exactly match the table uids sent in 20408/20014
       uids: opts.uids || null,
-      // Reload recovery: saved human-decision log to replay, and whether the player is connected
+      // Reload recovery: saved human-decision log, open-window time, and whether the player is connected.
       replayLog: opts.replayLog || null,
+      replayClock: opts.replayClock || null,
       humanPresent: opts.humanPresent !== false,
       onHumanClock: opts.onHumanClock || null,
       deferHumanClock: !!opts.deferHumanClock,
@@ -148,6 +149,7 @@ var RiichiSession = class {
       aiStyles: o.aiStyles,
       selfLoveLevel: o.selfLoveLevel,
       replayLog: o.replayLog,
+      replayClock: o.replayClock,
       humanPresent: o.humanPresent,
       deferHumanClock: o.deferHumanClock,
       onHumanClock: (clock) => { if (!eng.replaying && o.onHumanClock) o.onHumanClock(clock); },

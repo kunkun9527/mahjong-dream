@@ -12,14 +12,19 @@
     try { return new URL(String(value), location.href).origin === location.origin; }
     catch (e) { return false; }
   }
-  // Derived Unity asset manifest (ADR 0010): versions.json → versions.mj.json, which points the asset manifest at the
-  // settlement-title bundle with corrected English art. The original files stay untouched.
+  // The derived manifest selects the settlement-title and voice fixes (ADR 0010/0011).
+  var ASSET_ROOT = '/StreamingAssets/';
+  var assetBase = new URL('StreamingAssets/', BASE);
   var DERIVED_ASSETS = { '/StreamingAssets/Bundles/versions.json': 'StreamingAssets/Bundles/versions.mj.json' };
   function localAssetUrl(value) {
     try {
       var parsed = new URL(String(value), location.href);
-      if (parsed.pathname.indexOf('/StreamingAssets/') === 0) {
-        return new URL((DERIVED_ASSETS[parsed.pathname] || parsed.pathname.slice(1)) + parsed.search, BASE).href;
+      var path = parsed.pathname;
+      if (parsed.origin === assetBase.origin && path.indexOf(assetBase.pathname) === 0) {
+        path = ASSET_ROOT + path.slice(assetBase.pathname.length);
+      }
+      if (path.indexOf(ASSET_ROOT) === 0) {
+        return new URL((DERIVED_ASSETS[path] || path.slice(1)) + parsed.search, BASE).href;
       }
     } catch (e) { /* block below */ }
     return null;

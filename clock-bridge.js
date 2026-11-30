@@ -79,7 +79,8 @@
       confirmWhenPainted();
     } else if (recovery && message.id === recovery.id && message.phase === 'complete') {
       recovery = null;
-      startWhenPainted();
+      if (document.hidden) startInBackground();
+      else startWhenPainted();
       if (window.__mjmock && window.__mjmock.reconnect) window.__mjmock.reconnect.hide();
     }
   }
@@ -131,6 +132,8 @@
         typeof state.running !== 'boolean')) throw new Error('Invalid host clock projection');
     sample = state === null ? null : { id: state.id, baseMs: state.baseMs, extraMs: state.extraMs, running: state.running };
     receivedAt = performance.now();
+    // IDs belong to one engine; the next match can start at the same ID on this socket.
+    if (state === null) playable = null;
     startInBackground();
   }
   function freeze() {

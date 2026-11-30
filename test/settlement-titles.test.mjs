@@ -49,7 +49,7 @@ test('versions.mj.json differs from the original only in the Arts manifest hash 
   assert.deepEqual(derived, expected);
 });
 
-function loadPatch() {
+function loadPatch(path = '/game.html') {
   const fetched = [], opened = [];
   const document = { head: { appendChild() {} }, body: { appendChild() {} }, documentElement: { appendChild() {} },
     createElement: () => ({ style: {}, appendChild() {}, setAttribute() {} }), querySelector: () => null, hidden: false, addEventListener() {} };
@@ -57,7 +57,7 @@ function loadPatch() {
   const win = { WebSocket: class {}, document, fetch(url) { fetched.push(String(url)); return Promise.resolve({}); }, addEventListener() {} };
   const context = vm.createContext({
     window: win, document, navigator: {}, console: { log() {}, warn() {}, error() {} },
-    location: { href: 'http://127.0.0.1:8765/game.html', protocol: 'http:', host: '127.0.0.1:8765', search: '' },
+    location: new URL(path, 'http://127.0.0.1:8765'),
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, XMLHttpRequest: XHR,
     Element: class { setAttribute() {} }, HTMLScriptElement: class {}, URL, URLSearchParams, Promise, Object, Array, String, Math, Date, Symbol,
   });
@@ -80,4 +80,15 @@ test('the page loads versions.mj.json instead of versions.json; other assets kee
     'http://127.0.0.1:8765/StreamingAssets/Bundles/versions.mj.json',
     'http://127.0.0.1:8765/StreamingAssets/Bundles/playerassets.json',
   ]);
+});
+
+test('a game hosted below the origin root uses the same derived voice assets', () => {
+  const { win, context, fetched, opened } = loadPatch('/mahjong-dream/game.html');
+  const base = 'http://127.0.0.1:8765/mahjong-dream/StreamingAssets/Bundles/';
+  win.fetch(base + 'versions.json?cache=1');
+  win.fetch('StreamingAssets/Bundles/versions.json');
+  new context.XMLHttpRequest().open('GET', '/mahjong-dream/StreamingAssets/Bundles/versions.json');
+  new context.XMLHttpRequest().open('GET', base + 'playerassets.json');
+  assert.deepEqual(fetched, [base + 'versions.mj.json?cache=1', base + 'versions.mj.json']);
+  assert.deepEqual(opened, [base + 'versions.mj.json', base + 'playerassets.json']);
 });

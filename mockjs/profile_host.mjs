@@ -67,7 +67,15 @@ export function createProfileHost(mock, profile, { persist, log = () => {} }) {
   /** Current profile including the latest lobby data, in the userdata/profile.json format. */
   function snapshot() {
     profile.lobbyData = bytesToBase64(mock.userdata.serialize());
-    return normalizeProfile(profile);
+    const saved = normalizeProfile(profile);
+    const engine = session?.riichi?.engine;
+    if (saved.activeMatch && engine && !engine.replaying) {
+      // Save only time already spent on this decision, never a deadline that keeps running while away.
+      const { id, kind, elapsedMs } = engine.humanTime();
+      if (elapsedMs > 0) saved.activeMatch.clock = { id, kind, elapsedMs };
+      else delete saved.activeMatch.clock;
+    }
+    return saved;
   }
 
   function attach(sess) {
@@ -117,7 +125,9 @@ export function createProfileHost(mock, profile, { persist, log = () => {} }) {
 
   /** The player is here (any client message); the away clock of a saved match counts from the last call. */
   function touch(now = Date.now()) {
-    if (profile.activeMatch) profile.activeMatch.lastSeen = now;
+    if (!profile.activeMatch) return false;
+    profile.activeMatch.lastSeen = now;
+    return true;
   }
 
   /** Play a saved match out with the AI in a detached session and leave a notice for the player. */

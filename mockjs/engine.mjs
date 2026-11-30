@@ -98,6 +98,7 @@ var GameEngine = class {
     // Replay: feed a saved log back at speed 0; when it runs out the engine goes live at the next human wait.
     this._replay = Array.isArray(opts.replayLog) && opts.replayLog.length ? opts.replayLog.slice() : null;
     this.replaying = !!opts.replayLog;
+    this._replayClock = opts.replayClock;
     this._liveSpeed = this.speed;
     if (this.replaying) this.speed = 0;
     this.onReplayDone = opts.onReplayDone || null;
@@ -114,8 +115,16 @@ var GameEngine = class {
     const next = this._replay?.[0];
     if (next && next[0] === kind) return this._replay.shift();
     if (next) this.log && this.log(`[riichi] record replay diverged: expected ${next[0]}, got ${kind}, continuing from current state`);
+    const saved = this._replayClock;
+    const clock = this._humanClock;
+    // Reuse elapsed time only on the exact still-open window of a clean replay.
+    if (!next && clock && saved?.id === clock.id && saved.kind === clock.kind &&
+        Number.isFinite(saved.elapsedMs) && saved.elapsedMs > 0) {
+      clock.elapsedMs = Math.min(saved.elapsedMs, (clock.base + clock.bank + SERVER_REDUNDANT_TIMEOUT) * 1000);
+    }
     this.replaying = false;
     this._replay = null;
+    this._replayClock = null;
     this.speed = this._liveSpeed;
     if (this.onReplayDone) this.onReplayDone(!next);
     return null;

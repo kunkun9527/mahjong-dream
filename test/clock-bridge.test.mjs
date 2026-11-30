@@ -151,6 +151,35 @@ for (const mode of ['node', 'browser']) {
   });
 }
 
+test('a new match on the same connection can reuse the first window ID without stalling the clock', async () => {
+  const app = page(); const { imports } = await app.load();
+  const sent = [], ws = { readyState: 1, send: value => sent.push(JSON.parse(value)) };
+  const first = { id: 1, baseMs: 8000, extraMs: 20000, running: false };
+  app.bridge.connect(ws);
+  const paintTurn = () => { imports.mj.sync(7, 1234); imports.mj.sync(2, 1); app.paint(); app.paint(); };
+  app.bridge.accept(first); paintTurn();
+  app.bridge.accept(null); // The old table's clock closed when leaving before the first discard.
+  app.bridge.accept(first); paintTurn();
+  assert.deepEqual(sent, [{ mjClockReady: 1 }, { mjClockReady: 1 }]);
+});
+
+test('switching to the background after sending the recovery ACK does not stall the recovered window', async () => {
+  const app = page(); const { imports } = await app.load();
+  const sent = [], ws = { readyState: 1, send: value => sent.push(JSON.parse(value)) };
+  app.bridge.connect(ws);
+  app.bridge.synchronize({ phase: 'start', id: 'cold', reload: false }, ws);
+  const clock = { id: 1, baseMs: 4000, extraMs: 20000, running: false };
+  app.bridge.accept(clock);
+  imports.mj.sync(7, 1234); imports.mj.sync(1, 42); imports.mj.sync(2, 1);
+  app.bridge.synchronize({ phase: 'end', id: 'cold', counter: 42 }, ws);
+  app.paint(); app.paint();
+  assert.deepEqual(sent, [{ mjSyncAck: { id: 'cold', counter: 42 } }]);
+  app.hide();
+  app.bridge.accept(clock); // Server publishes the latest clock before sending recovery complete.
+  app.bridge.synchronize({ phase: 'complete', id: 'cold' }, ws);
+  assert.deepEqual(sent.at(-1), { mjClockReady: 1 }, 'cannot wait for a paint in a hidden tab');
+});
+
 test('when the bank is under 1 second, +1 stays stable every frame in the base phase and does not flicker between +1 and no +', async () => {
   const app = page(); const { imports } = await app.load();
   app.bridge.accept({ id: 1, baseMs: 5000, extraMs: 600, running: true });

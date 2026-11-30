@@ -14128,6 +14128,7 @@
       this.deferHumanClock = !!opts.deferHumanClock;
       this._replay = Array.isArray(opts.replayLog) && opts.replayLog.length ? opts.replayLog.slice() : null;
       this.replaying = !!opts.replayLog;
+      this._replayClock = opts.replayClock;
       this._liveSpeed = this.speed;
       if (this.replaying) this.speed = 0;
       this.onReplayDone = opts.onReplayDone || null;
@@ -14143,8 +14144,14 @@
       const next = this._replay?.[0];
       if (next && next[0] === kind) return this._replay.shift();
       if (next) this.log && this.log(`[riichi] record replay diverged: expected ${next[0]}, got ${kind}, continuing from current state`);
+      const saved = this._replayClock;
+      const clock = this._humanClock;
+      if (!next && clock && saved?.id === clock.id && saved.kind === clock.kind && Number.isFinite(saved.elapsedMs) && saved.elapsedMs > 0) {
+        clock.elapsedMs = Math.min(saved.elapsedMs, (clock.base + clock.bank + SERVER_REDUNDANT_TIMEOUT) * 1e3);
+      }
       this.replaying = false;
       this._replay = null;
+      this._replayClock = null;
       this.speed = this._liveSpeed;
       if (this.onReplayDone) this.onReplayDone(!next);
       return null;
@@ -19715,7 +19722,14 @@
     }
     function snapshot() {
       profile.lobbyData = bytesToBase64(mock.userdata.serialize());
-      return normalizeProfile(profile);
+      const saved = normalizeProfile(profile);
+      const engine = session?.riichi?.engine;
+      if (saved.activeMatch && engine && !engine.replaying) {
+        const { id, kind, elapsedMs } = engine.humanTime();
+        if (elapsedMs > 0) saved.activeMatch.clock = { id, kind, elapsedMs };
+        else delete saved.activeMatch.clock;
+      }
+      return saved;
     }
     function attach(sess) {
       session = sess;
@@ -19758,7 +19772,9 @@
       return sess;
     }
     function touch(now = Date.now()) {
-      if (profile.activeMatch) profile.activeMatch.lastSeen = now;
+      if (!profile.activeMatch) return false;
+      profile.activeMatch.lastSeen = now;
+      return true;
     }
     async function settleAway(record) {
       const sess = wire(mock.createSession());
@@ -20026,8 +20042,9 @@
         selfLoveLevel: opts.selfLoveLevel || 0,
         // Seat → real userID; must exactly match the table uids sent in 20408/20014
         uids: opts.uids || null,
-        // Reload recovery: saved human-decision log to replay, and whether the player is connected
+        // Reload recovery: saved human-decision log, open-window time, and whether the player is connected.
         replayLog: opts.replayLog || null,
+        replayClock: opts.replayClock || null,
         humanPresent: opts.humanPresent !== false,
         onHumanClock: opts.onHumanClock || null,
         deferHumanClock: !!opts.deferHumanClock,
@@ -20112,6 +20129,7 @@
         aiStyles: o.aiStyles,
         selfLoveLevel: o.selfLoveLevel,
         replayLog: o.replayLog,
+        replayClock: o.replayClock,
         humanPresent: o.humanPresent,
         deferHumanClock: o.deferHumanClock,
         onHumanClock: (clock) => {

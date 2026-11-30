@@ -827,6 +827,7 @@
       maxHands: sess.table && sess.table.oneRound ? 1 : undefined,
       matchLength: sess.table ? sess.table.matchLength : CONFIG.matchLength,
       replayLog: restore ? restore.log : null,
+      replayClock: restore ? restore.clock : null,
       humanPresent: restore ? restore.present : !!(sess.socket && sess.socket.readyState === OPEN && !sess._needsResync),
       deferHumanClock: true,
       onHumanClock: function (clock) {
@@ -1397,7 +1398,7 @@
     sess.seat = 0;
     sess.rankRoomId = record.table.rankRoomId || null;
     sess.handFrames = [];
-    sess.restore = { log: record.log, present: false };
+    sess.restore = { log: record.log, clock: record.clock, present: false };
     var g = getRiichi(sess);
     if (!g) throw new Error('riichi backend not loaded');
     var finished = new Promise(function (resolve) {

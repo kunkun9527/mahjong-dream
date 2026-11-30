@@ -217,6 +217,9 @@
 - [x] **日志不足以复盘一局**（2026-10-23）：会话原本不接引擎 `log`，`logs/game-*.log` 里只有启动和连接信息，卡住时无迹可查。现在 `mock/server.js` 给每行加时间戳并接入 `RiichiSession`，引擎按 `[hand]/[draw]/[discard]/[claim]/[meld]/[kan]/[riichi]/[win]/[human]/[wait]/[timeout]` 输出语义事件，会话层补 `[client] <-`、`[claim] ->`、`[game] ->`、`[reload]`；没有传入 `log` 的单元测试保持静默。同时修掉启动器用顶层 `await` 和 `child.stdout` 直接开 tee 导致 `test/local-launcher.test.mjs` 三个用例挂掉的问题。
 - [x] **AI 决策不可复盘**（2026-10-23）：AI 打牌的取舍在日志里完全不可见，难以区分“策略就是这样”和“AI 读到了不该看的东西”。现在非真人席每巡输出 `[ai]`：立直/默听、立直摸切、弃牌（向听变化、进张数、EV、是否转守）、鸣牌或放过；高级档另带搜索采样数、计算量与预算是否用尽，基础/中级没有搜索字段。只加日志，不改决策；实际 Unity 表现未验证。
 - [x] **断线重连期间界面无提示**（2026-10-23）：重连后客户端要先登录、拉用户数据、发 20162 让服务端重放本局，这段时间客户端自己锁住界面，页面上既没有可点的东西，也没有“正在重连”的说明，看起来就是卡死。`offline-patch.js` 加覆盖层横幅 `#mj-reconnect`（`pointer-events: none`，不拦点击）：断线时显示“Connection lost, reconnecting…”并计时，重连后改为“Reconnected, restoring match…”，等服务端重放突发结束（连续 ≥3 帧后静默 900ms）自动收起，没有重放帧则 4 秒后收起；调试可用 `__mjmock.reconnect.show()/hide()`。`mock/server.js` 的恢复链补计时日志（会话接管、20162 距 WS 恢复的耗时、重放帧数与耗时、10 秒兜底），便于定位等待发生在哪一步。重放本身参数未改（`BATCH = 6`、`BATCH_GAP = 6`），缩短等待时长是后续可选项；回归见 `test/reconnect-overlay.test.mjs`，实机重连未验证。
+- [x] **刷新后当前回合多给时间 / 部分场景不起表**：存档保存当前决策已用时间，重演不扣时；修复同连接再开局、恢复确认后切后台的起表。回归见 `test/match-recovery.test.mjs`、`test/host-diagnostics.test.mjs` 和 `test/clock-bridge.test.mjs`。
+- [x] **旧标签页关闭时复活已结束的对局**：网页版拒绝用未读到最新存档的旧页面覆盖共享存档；双页共用存储回归见 `test/host-diagnostics.test.mjs`。不支持多页并行游玩。
+- [x] **项目子路径跳过派生语音资源**：统一映射站点根目录和子路径的 `versions.json`。回归见 `test/settlement-titles.test.mjs`；实际子路径已验证加载派生清单，尚未逐角色听测。
 - [x] **启动与关闭诊断**：批处理检查 Node.js/依赖；服务对端口占用、损坏存档和资源缺失给出中文修复提示；启动器检测超时、子进程和浏览器启动失败并给出手动地址。
 
 ## 验收与回归

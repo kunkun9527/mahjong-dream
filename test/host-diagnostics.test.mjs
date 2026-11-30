@@ -4,17 +4,18 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 
 const source = await fs.readFile(new URL('../web-host.js', import.meta.url), 'utf8');
+const PROFILE_KEY = 'mahjong-dream/profile';
 
 function page(t, storage = new Map(), mode = 'node', search = '') {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100_000 });
+  t?.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100_000 });
   const listeners = new Map(), requests = [], downloads = [];
-  const host = { load: () => false, attach() {}, recoverMatch: async () => {}, snapshot: () => ({}) };
+  const host = { load: () => false, attach() {}, recoverMatch: async () => {}, snapshot: () => ({}), touch: () => false };
   const context = vm.createContext({
     console: { log() {}, warn() {}, error() {} },
     Date, Promise, JSON, Error, Blob, URLSearchParams, setTimeout, clearTimeout,
     URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
     sessionStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-    localStorage: { getItem: () => null },
+    localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     location: { search }, navigator: {}, alert() {},
     document: {
       createElement: () => ({ click() { downloads.push(this.download); } }),
@@ -35,7 +36,7 @@ function page(t, storage = new Map(), mode = 'node', search = '') {
   context.window = context;
   context.__mj.server.FakeWebSocket.prototype.send = () => {};
   vm.runInContext(source, context, { filename: 'web-host.js' });
-  return { context, requests, downloads, storage,
+  return { context, requests, downloads, storage, host,
     emit: (name, event) => listeners.get(name)?.forEach((callback) => callback(event)) };
 }
 
@@ -130,4 +131,37 @@ test('the static host restores logs for this tab; the ring buffer is bounded and
   assert.match(text, /host=browser/);
   assert.match(text, /line-5099/);
   assert.equal(downloads.length, 1);
+});
+
+test('leaving a static-host match saves the current clock even if no write is queued', async (t) => {
+  const { context, emit, storage, host } = page(t, new Map(), 'browser');
+  await context.__mjHost.ready;
+  let lastSeen;
+  host.touch = () => { lastSeen = context.Date.now(); return true; };
+  host.snapshot = () => ({ activeMatch: { lastSeen, clock: { elapsedMs: 9284 } } });
+  emit('pagehide', {});
+  assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: { lastSeen: 100_000, clock: { elapsedMs: 9284 } } });
+});
+
+test('a stale static-host tab cannot resurrect a match already finished in another tab', async (t) => {
+  const storage = new Map([[PROFILE_KEY, JSON.stringify({ activeMatch: { clock: { elapsedMs: 8000 } } })]]);
+  const oldTab = page(t, storage, 'browser');
+  const newTab = page(null, storage, 'browser');
+  await Promise.all([oldTab.context.__mjHost.ready, newTab.context.__mjHost.ready]);
+  oldTab.host.touch = () => true;
+  oldTab.host.snapshot = () => ({ activeMatch: { clock: { elapsedMs: 10000 } } });
+  newTab.host.snapshot = () => ({ activeMatch: null });
+  const send = (tab) => tab.context.__mj.server.FakeWebSocket.prototype.send();
+  send(newTab);
+  newTab.emit('pagehide', {});
+  assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: null });
+  oldTab.emit('pagehide', {});
+  assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: null });
+  send(oldTab);
+  t.mock.timers.tick(300);
+  assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: null });
+  newTab.host.snapshot = () => ({ activeMatch: null, nickname: 'new' });
+  send(newTab);
+  t.mock.timers.tick(300);
+  assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: null, nickname: 'new' });
 });
