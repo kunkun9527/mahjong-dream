@@ -10,7 +10,7 @@
 
 - 不修改原件 `Build_intl/mj-h5.wasm.unityweb`（SHA-256 `730effb3…cab9`）。构建工具校验原件后，在 InitCountDown（39470）、UpdateTimeText（14666）插入 `mj.clock` 计时投影与可操作信号；`mj.sync` 观察通知（35847）、渲染（21653）、Reload（35819）和状态切换（4571）。v3 额外修正备用耗尽的原生显示分支，导出保持不变。派生文件和 `mj-h5.clock.json` 随仓库提交，运行时不需要构建工具。
 - `clock-bridge.js` 经 Unity loader 已有的 `Module.instantiateWasm` 钩子加载派生文件，先校验清单和 WASM 哈希。清单声明的来源哈希或派生文件对不上时直接中止启动（原件本身由派生构建和回归测试校验），**不静默回退**到会显示错误时间的原客户端。不覆写全局 `WebAssembly`。
-- 时钟投影 `{id, baseMs, extraMs, running}` 只来自 `GameEngine.humanClockState()`：静态宿主直接读页内引擎；Node 宿主在同一条游戏 WebSocket 上发 JSON 文本帧，`offline-patch.js` 在交给 Unity 前吞掉。三次读取共用同一份毫秒样本、向上取整，服务端 3 秒宽限不进入客户端显示。
+- 时钟投影 `{id, baseMs, extraMs, running}` 只来自 `GameEngine.humanClockState()`，真人决策耗时用 `performance.now()` 计算，不受系统校时影响：静态宿主直接读页内引擎；Node 宿主在同一条游戏 WebSocket 上发 JSON 文本帧，`offline-patch.js` 在交给 Unity 前吞掉。三次读取共用同一份毫秒样本、向上取整，服务端 3 秒宽限不进入客户端显示。
 - 恢复使用 `{mjSync: …}` / `{mjSyncAck: …}` JSON 侧带，不改变原 protobuf 消息。服务端为当前 socket 分配同步批次 UUID，实际投递末帧后发送其 `f27` 计数。派生客户端须已消费该帧、渲染队列空闲；快照另须对应状态机离开 Reload(9) 返回 Gameplay(4)，再经历两次绘制机会才回 ACK。服务端核对连接、批次及计数，期间若有新增牌局帧则另开追帧批次；没有确认只保持冻结并在超时后重连，不用固定延时解冻。控制侧带不送进 Unity 的 protobuf 解码器。
 - Reload 实际经 HybridCLR 运行，不能挂在未执行的 AOT 异步状态机副本；钩子观察 Reload 分发期间进入状态 9 的那个状态机，只有同一对象成功回到状态 4 才能完成。
 - Node 服务给派生文件加 `Content-Encoding: br`、`Content-Type: application/wasm`，Cloudflare `_headers` 的 `*.wasm.unityweb` 规则同样覆盖它；没有编码头的静态托管则由文件内嵌的 Unity Brotli 标记交给 loader 解压。

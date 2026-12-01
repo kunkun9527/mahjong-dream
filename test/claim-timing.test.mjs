@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mockDecisionTimers } from './helpers/riichi-fixtures.mjs';
 import { GameEngine } from '../mockjs/engine.mjs';
 import { PlayAction, Result, RiichiMsg, LiuJuType } from '../mockjs/proto_enum.mjs';
 
@@ -21,7 +22,7 @@ function claimWindow(timeBank) {
 
 for (const bank of [0, 20]) {
   test(`with ${bank} seconds of claim extension left, wait out the full 5-second base plus the 3-second server grace before auto-pass`, async (t) => {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+    mockDecisionTimers(t);
     const { engine, done, nextDraws } = claimWindow(bank);
     const duration = (8 + bank) * 1_000;
     t.mock.timers.tick(duration - 1);
@@ -39,7 +40,7 @@ for (const bank of [0, 20]) {
 }
 
 test('real disconnect: the clock pauses, no auto-pass and no bank deduction, and the remaining time resumes after sync', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine, done, nextDraws } = claimWindow(20);
   await Promise.resolve();
   engine.setHumanPresent(false);
@@ -55,7 +56,7 @@ test('real disconnect: the clock pauses, no auto-pass and no bank deduction, and
 });
 
 test('after the extension time is exhausted, a pon can still be submitted in the last millisecond of the base time', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine, done, nextDraws } = claimWindow(0);
   let claim;
   engine.executeClaim = async (...args) => { claim = args; return Result.Succ; };
@@ -69,7 +70,7 @@ test('after the extension time is exhausted, a pon can still be submitted in the
 });
 
 test('a pon submitted before or after the client countdown ends is still accepted, and the server grace does not deduct extra bank time', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine, done } = claimWindow(0);
   let claim;
   engine.executeClaim = async (...args) => { claim = args; return Result.Succ; };
@@ -82,7 +83,7 @@ test('a pon submitted before or after the client countdown ends is still accepte
 });
 
 test('when the second validation of the claim fails: do not stall the table, close it as an empty window and move to the next player', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine, done, nextDraws } = claimWindow(0);
   const frames = [];
   engine.emit = (ev, payload) => { frames.push({ ev, payload }); };
@@ -96,7 +97,7 @@ test('when the second validation of the claim fails: do not stall the table, clo
 });
 
 test('a manual pass within the base claim time does not deduct extension time and leaves no stale timeout task', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine, done, nextDraws } = claimWindow(20);
   t.mock.timers.tick(4_000);
   assert.equal(engine.submitClaim({ action: PlayAction.Guo }), Result.Succ);
@@ -108,7 +109,7 @@ test('a manual pass within the base claim time does not deduct extension time an
 });
 
 test('a draw mid-hand discards the leftover human window, so the bank is not deducted in the next hand', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine } = claimWindow(20);
   t.mock.timers.tick(3_000);
   engine.finishHand = async () => {};
@@ -124,7 +125,7 @@ test('a draw mid-hand discards the leftover human window, so the bank is not ded
 });
 
 test('claim uses extension time: only the part beyond the 5-second base for this claim is deducted', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine, done } = claimWindow(20);
   t.mock.timers.tick(8_000);
   assert.equal(engine.submitClaim({ action: PlayAction.Guo }), Result.Succ);
@@ -133,7 +134,7 @@ test('claim uses extension time: only the part beyond the 5-second base for this
 });
 
 test('after a server-side timeout skip, a late Pass only returns success: no further progress, no time deducted, not recorded; a late pon still fails', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine, done, nextDraws } = claimWindow(0);
   t.mock.timers.tick(7_999);
   await Promise.resolve();
@@ -156,7 +157,7 @@ test('after a server-side timeout skip, a late Pass only returns success: no fur
 });
 
 test('a Pass the player submits produces no receipt, and duplicate packets are still rejected', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const { engine, done } = claimWindow(0);
   t.mock.timers.tick(1_000);
   assert.equal(engine.submitClaim({ action: PlayAction.Guo }), Result.Succ);
@@ -165,7 +166,7 @@ test('a Pass the player submits produces no receipt, and duplicate packets are s
 });
 
 test('after a server-side timeout tsumogiri, a late tsumogiri of the same tile only returns success; discarding a different tile still fails', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const drawn = 191;
   const engine = new GameEngine({ players: 3, speed: 0 });
   engine.players = [0, 1, 2].map((seat) => ({

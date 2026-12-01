@@ -140,7 +140,7 @@ var GameEngine = class {
       if (pending?.timer) { clearTimeout(pending.timer); pending.timer = null; }
     } else {
       if (this._humanClock?.ready && this._humanClock.runningSince == null && !this._bufferedDraw && !this._bufferedClaim) {
-        this._humanClock.runningSince = Date.now();
+        this._humanClock.runningSince = performance.now();
       }
       if (pending && !pending.timer && !this.autoHuman) {
         this._armHumanTimer(pending);
@@ -155,7 +155,7 @@ var GameEngine = class {
       id: ++this._windowId, kind, base,
       bank: Number.isFinite(this.players[0].timeBank) ? this.players[0].timeBank : this.extraTime,
       ready: !this.deferHumanClock || this.autoHuman,
-      elapsedMs: 0, runningSince: this.humanPresent && (!this.deferHumanClock || this.autoHuman) ? Date.now() : null,
+      elapsedMs: 0, runningSince: this.humanPresent && (!this.deferHumanClock || this.autoHuman) ? performance.now() : null,
     };
     this._publishHumanClock();
     this.note("clock", JSON.stringify({ event: "open", ...this.humanTime() }), true);
@@ -165,7 +165,7 @@ var GameEngine = class {
     const clock = this._humanClock;
     if (!clock || clock.id !== id || clock.ready || !this.humanPresent || this.finished || this.replaying) return false;
     clock.ready = true;
-    clock.runningSince = Date.now();
+    clock.runningSince = performance.now();
     this._publishHumanClock();
     if (this._pending && !this._pending.timer) this._armHumanTimer(this._pending);
     this.note("clock", JSON.stringify({ event: "playable", ...this.humanTime() }), true);
@@ -174,16 +174,16 @@ var GameEngine = class {
   _freezeHumanClock() {
     const clock = this._humanClock;
     if (clock?.runningSince != null) {
-      clock.elapsedMs += Math.max(0, Date.now() - clock.runningSince);
+      clock.elapsedMs += performance.now() - clock.runningSince;
       clock.runningSince = null;
       this._publishHumanClock();
     }
   }
   /** Millisecond projection for the host bridge; no network grace or rounded wire values. */
-  humanClockState(now = Date.now()) {
+  humanClockState() {
     const clock = this._humanClock;
     if (!clock) return null;
-    const time = this.humanTime(now);
+    const time = this.humanTime();
     const baseMs = Math.max(0, clock.base * 1000 - time.elapsedMs);
     const totalMs = Math.max(0, (clock.base + clock.bank) * 1000 - time.elapsedMs);
     return { id: clock.id, baseMs, extraMs: totalMs - baseMs, running: clock.runningSince != null };
@@ -191,11 +191,11 @@ var GameEngine = class {
   _publishHumanClock() {
     if (this.onHumanClock) this.onHumanClock(this.humanClockState());
   }
-  /** One projection for notices, deadlines, bank accounting and reload; wire seconds round up. */
-  humanTime(now = Date.now()) {
+  /** Use a monotonic elapsed time for notices, deadlines, bank accounting and reload; wire seconds round up. */
+  humanTime() {
     const c = this._humanClock;
     if (!c) return { defaultMinTimeout: this.baseTime, leftTimer: Math.ceil(this.players?.[0]?.timeBank ?? this.extraTime) };
-    const elapsedMs = c.elapsedMs + (c.runningSince == null ? 0 : Math.max(0, now - c.runningSince));
+    const elapsedMs = c.elapsedMs + (c.runningSince == null ? 0 : performance.now() - c.runningSince);
     const elapsed = elapsedMs / 1000;
     const baseLeft = Math.max(0, c.base - elapsed);
     const bankLeft = Math.max(0, c.bank - Math.max(0, elapsed - c.base));

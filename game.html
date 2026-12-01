@@ -217,7 +217,9 @@
           var url = location.href.split(/[?#]/)[0];
           var directory = "/idbfs/" + SparkMD5.hash(url.substring(0, url.lastIndexOf("/")));
           var prefsPath = directory + "/PlayerPrefs";
-          var open = indexedDB.open("/idbfs", 21);
+          var open;
+          try { open = indexedDB.open("/idbfs", 21); }
+          catch (error) { done(); return; } // Preferences are optional when the browser denies storage.
           open.onerror = function () { done(); };
           open.onupgradeneeded = function () {
             var db = open.result;

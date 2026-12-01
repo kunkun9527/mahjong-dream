@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { GameEngine } from '../../mockjs/engine.mjs';
 
+// Track the fake timeout clock in tests that don't simulate system clock jumps.
+export function mockDecisionTimers(t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  t.mock.method(performance, 'now', () => Date.now() - 100_000);
+}
+
 export function tiles(text) {
   const copies = new Map();
   return [...text.matchAll(/([1-9]+)([mpsz])/g)].flatMap(([, digits, suit]) =>

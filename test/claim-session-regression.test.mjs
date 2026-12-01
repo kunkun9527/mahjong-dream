@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mockDecisionTimers } from './helpers/riichi-fixtures.mjs';
 import { RiichiSession, GameEngine, encodeMsg, decodeMsg, MSG_NAME } from '../mockjs/browser_entry.mjs';
 import { RiichiMsg, PlayAction, Result } from '../mockjs/proto_enum.mjs';
 
@@ -8,7 +9,7 @@ async function flush() {
 }
 
 function setup(t, players, action = PlayAction.Peng, bank = 20) {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   // Isolates only the whole start-of-game loop; actual discards, action generation, waiting, validation and call execution are kept.
   t.mock.method(GameEngine.prototype, 'start', async () => {});
   const frames = [];
@@ -94,7 +95,7 @@ test('default logs only key events, replayed history stays silent, debug mode ke
 });
 
 test('engine logs go through the session log callback (so they are not silently dropped)', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   t.mock.method(GameEngine.prototype, 'start', async () => {});
   const lines = [];
   const session = new RiichiSession({ players: 4, speed: 0, log: (line) => lines.push(line), onFrame: () => {} });

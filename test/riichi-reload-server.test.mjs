@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mockDecisionTimers } from './helpers/riichi-fixtures.mjs';
 
 globalThis.__mj = {};
 await import('../mock/proto.js');
@@ -156,7 +157,7 @@ test('only a real disconnect and incomplete sync can freeze the clock; a normal 
 });
 
 test('with the connection kept alive and no page heartbeats, the 25-second limit still runs out and triggers a timeout instead of entering recovery', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const session = mock.createSession();
   const engine = new GameEngine({ players: 3, speed: 0 });
   engine.players = [0, 1, 2].map((seat) => ({ seat, isHuman: seat === 0, timeBank: 20,

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PlayAction as A, Result as R, LiuJuType, RiichiMsg } from '../mockjs/proto_enum.mjs';
-import { engineFixture, tiles } from './helpers/riichi-fixtures.mjs';
+import { engineFixture, mockDecisionTimers, tiles } from './helpers/riichi-fixtures.mjs';
 import { assertRejectedUnchanged } from './helpers/invariants.mjs';
 
 function giveHand(engine, seat, text) {
@@ -216,7 +216,7 @@ for (const players of [3, 4]) {
   for (const mode of ['manual pass', 'timeout', 'autoplay pass', 'no-claim auto-pass']) {
     for (const riichi of [false, true]) {
       test(`${players}-player ${riichi ? 'riichi' : 'non-riichi'} yaku-bearing pass (${mode}): only same-turn furiten is cleared at the real draw`, async (t) => {
-        t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+        mockDecisionTimers(t);
         const { engine, p } = waiting(players, { riichi });
         const can = engine.players.map((q) => q.seat === 1 ? [] : engine.claimActions(q.seat, 1, 472));
         assert.ok(can[0].includes(A.Hu));

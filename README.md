@@ -14,7 +14,8 @@ The original 3D anime-style client, characters, voices and table animations are 
 
 **Open <https://mahjong-dream.pages.dev> in Chrome or Edge.** You don't need to install anything or create an account.
 
-- The first load downloads about 30 MB, and table assets load as you play. Later visits are faster because the browser caches these files.
+- The first load can be large: a cold-cache Chrome run transferred about 106 MiB before reaching room selection. Table assets load as needed, and cached visits are faster.
+- If the browser blocks save storage or runs out of space, you can still play. The page warns you that progress will not be saved.
 - English is the default. You can switch to Simplified Chinese or another language under ⚙ Settings → Language.
 - A computer works best. The game runs in landscape mode.
 

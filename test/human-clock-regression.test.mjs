@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mockDecisionTimers } from './helpers/riichi-fixtures.mjs';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { GameEngine } from '../mockjs/engine.mjs';
@@ -9,7 +10,7 @@ import { PlayAction, RiichiMsg, Result } from '../mockjs/proto_enum.mjs';
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 function drawWindow(t, opts = {}) {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const engine = new GameEngine({ players: 3, speed: 0, ...opts });
   engine.players = [0, 1, 2].map((seat) => ({ seat, isHuman: seat === 0, timeBank: 20,
     hand: seat === 0 ? [111] : [], drawnTile: seat === 0 ? 111 : null,
@@ -21,7 +22,7 @@ function drawWindow(t, opts = {}) {
 
 for (const honba of [0, 1]) {
   test('dealer ' + (honba ? 'renchan' : 'first hand') + ': no clock deduction during the deal; the full 8+20 is granted only after the client actually starts the countdown', async (t) => {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+    mockDecisionTimers(t);
     const engine = new GameEngine({ players: 4, speed: 0, seed: 777, deferHumanClock: true });
     engine.honba = honba;
     engine.awaitTurn = async () => {};
@@ -74,6 +75,47 @@ test('host projection publishes window open, exact freeze, resume and cleanup; e
   assert.equal(engine.humanClockState(), null);
 });
 
+test('wall-clock changes cannot refund or consume a live decision, move its reload projection, or change the bank charge', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let elapsed = 0, wall = 100_000;
+  t.mock.method(performance, 'now', () => elapsed);
+  t.mock.method(Date, 'now', () => wall + elapsed);
+  const engine = new GameEngine({ players: 3, speed: 0 });
+  engine.players = [0, 1, 2].map((seat) => ({ seat, isHuman: seat === 0, timeBank: 20,
+    hand: seat === 0 ? [111] : [], drawnTile: seat === 0 ? 111 : null,
+    discards: [], melds: [], score: 35_000, waits: [], riichi: false }));
+  t.after(() => { engine.finished = true; engine.cancelPending(); });
+  engine.expectDraw(0, true, [PlayAction.Normal]);
+  const turn = engine.waitHuman('draw');
+  elapsed += 7200;
+  t.mock.timers.tick(7200);
+  const expected = { id: 1, baseMs: 0, extraMs: 17_800, running: true };
+  assert.deepEqual(engine.humanClockState(), expected);
+  const start = encodeMsg('NtfGameStart', { zhuangSeat: 0, remainDuiCardNum: 40, defaultMinTimeout: 5,
+    userInfos: engine.players.map((p) => ({ seat: p.seat, handCards: p.hand, score: p.score, initScore: p.score })) });
+  engine.isFuriten = () => false;
+  engine.furitenTypes = () => [];
+  engine.buildTingInfos = () => [];
+  engine.riichiFutureAnkanKinds = () => [];
+  for (const shift of [-60_000, 120_000]) {
+    wall += shift;
+    assert.deepEqual(engine.humanClockState(), expected);
+    const own = buildRiichiReloadScene([[RiichiMsg.ENtfGameStart, start]], engine).offline2OnlineUserInfos[0];
+    assert.equal(own.DefaultMinTimeout, 0);
+    assert.equal(own.leftTimer, 18);
+  }
+  engine.setHumanPresent(false);
+  assert.deepEqual(engine.humanClockState(), { ...expected, running: false });
+  wall -= 120_000;
+  elapsed += 60_000;
+  t.mock.timers.tick(60_000);
+  engine.setHumanPresent(true);
+  assert.deepEqual(engine.humanClockState(), expected);
+  assert.equal(engine.submitDraw({ action: PlayAction.Normal, card: 111 }), Result.Succ);
+  await turn;
+  assert.equal(engine.players[0].timeBank, 17.8);
+});
+
 test('normal decision: 5-second base plus remaining spare bank; a 10-second action deducts 5 seconds of spare bank; replay does not restore time', async (t) => {
   const engine = drawWindow(t);
   assert.equal(engine.humanTime().leftTimer, 20);
@@ -96,7 +138,7 @@ test('normal decision: 5-second base plus remaining spare bank; a 10-second acti
 
 for (const players of [3, 4]) {
   test(`${players}-player duplicate prepare does not cross hands: the dealer's next hand keeps the full 8+20 seconds after a delayed prepare`, async (t) => {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+    mockDecisionTimers(t);
     const frames = [];
     const engine = new GameEngine({ players, speed: 0, seed: 1,
       emit: (id, data) => frames.push([id, data]) });
@@ -127,7 +169,7 @@ for (const players of [3, 4]) {
   });
 
   test(`${players}-player: neither exceeding 15 seconds without preparing nor a disconnect and reconnect can force the hand to start`, async (t) => {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+    mockDecisionTimers(t);
     const frames = [];
     const engine = new GameEngine({ players, speed: 0, seed: 1,
       emit: (id, data) => frames.push([id, data]) });
@@ -154,8 +196,8 @@ for (const players of [3, 4]) {
 
 for (const players of [3, 4]) {
   test(`${players}-player real browser bundle: prepare does not cross hands; dealer hands 8 seconds, non-dealer 5 seconds`, async (t) => {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
-    const context = vm.createContext({ console, Date, setTimeout, clearTimeout, TextEncoder, TextDecoder });
+    mockDecisionTimers(t);
+    const context = vm.createContext({ console, Date, performance, setTimeout, clearTimeout, TextEncoder, TextDecoder });
     vm.runInContext(readFileSync(new URL('../mock/riichi.js', import.meta.url), 'utf8'), context);
     const engine = new context.__mj.riichi.GameEngine({ players, speed: 0, seed: 1 });
     engine.awaitTurn = async () => {};
@@ -224,7 +266,7 @@ test('toggling autoplay or stopping the session during prepare releases the wait
 });
 
 test('dealer first hand 8+20 seconds, the extra 3 seconds do not deduct spare bank; subsequent decisions and non-dealers are still 5 seconds', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  mockDecisionTimers(t);
   const frames = [];
   const engine = new GameEngine({ players: 3, speed: 0, seed: 1, emit: (id, data) => frames.push([id, data]) });
   engine.awaitTurn = async () => {};

@@ -201,12 +201,11 @@ test('page reload: the match is rebuilt from the record; after 20162 and replay 
   profile.activeMatch = { ...record, lastSeen: Date.now() };
   const host = createProfileHost(mock, profile, { persist() {} });
   host.attach(session);
-  const actualNow = Date.now.bind(Date);
-  let offset = 0;
-  t.mock.method(Date, 'now', () => actualNow() + offset);
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
   const id = engine.humanClockState().id;
   assert.equal(engine.markHumanReady(id), true);
-  offset += 9_200; // Time spent thinking before the page was reloaded, including shared spare time.
+  elapsed += 9_200; // Time spent thinking before the page was reloaded, including shared spare time.
   session.suspend();
   const expectedClock = engine.humanClockState();
   assert.equal(expectedClock.baseMs, 0);

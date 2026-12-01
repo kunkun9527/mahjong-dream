@@ -96,57 +96,66 @@
     });
   }
 
-  // Keep an unreadable save next to the new one instead of overwriting it.
-  function backupCorrupt(raw) {
-    localStorage.setItem(STORAGE_KEY + '.corrupt-' + Date.now(), raw);
-    console.warn('[web-host] Save file corrupt; backed up and created a new profile');
-  }
-
-  function readSaveText() {
-    var raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw && (raw = localStorage.getItem(LEGACY_KEY))) {
-      localStorage.setItem(STORAGE_KEY, raw);
-      localStorage.removeItem(LEGACY_KEY);
-    }
-    return raw;
-  }
-
-  function readSaved(raw) {
-    if (!raw) return null;
-    try { return JSON.parse(raw); }
-    catch (e) {
-      backupCorrupt(raw);
-      return null;
-    }
-  }
-
   function bootBrowser() {
     return BACKEND.reduce(function (chain, src) {
       return chain.then(function () { return loadScript(src); });
     }, Promise.resolve()).then(function () {
       var mj = window.__mj;
       mj.server.quiet(!debug);
-      var host = null, timer = null, savedRaw = readSaveText(), saveConflict = null;
+      var host = null, timer = null, storage, savedRaw = null, raw = null, saveError = null;
+      function storageFailed(error) {
+        // Keep the loaded profile in memory, but never retry writes against a possibly changed save.
+        saveError = new Error('Browser storage is unavailable. You can play, but your progress will not be saved.');
+        console.warn('[web-host] ' + saveError.message, error);
+        var notice = document.createElement('div');
+        notice.id = 'mj-save-warning';
+        notice.setAttribute('role', 'status');
+        notice.textContent = saveError.message;
+        notice.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483001;'
+          + 'max-width:85vw;padding:6px 12px;border-radius:6px;background:#332516;color:#ffedc0;'
+          + 'font:13px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none';
+        (document.body || document.documentElement).appendChild(notice);
+      }
+      try {
+        storage = window.localStorage;
+        savedRaw = raw = storage.getItem(STORAGE_KEY);
+        if (!raw && (raw = storage.getItem(LEGACY_KEY))) {
+          storage.setItem(STORAGE_KEY, raw);
+          savedRaw = raw;
+          storage.removeItem(LEGACY_KEY);
+        }
+      } catch (e) { storageFailed(e); }
+
+      // Never replace an unreadable save unless its backup was actually saved.
+      function backupCorrupt() {
+        if (saveError || raw === null) return;
+        try {
+          storage.setItem(STORAGE_KEY + '.corrupt-' + Date.now(), raw);
+          console.warn('[web-host] Save file corrupt; backed up and created a new profile');
+        } catch (e) { storageFailed(e); }
+      }
       function write(urgent) {
         clearTimeout(timer);
         timer = null;
-        if (!saveConflict) {
+        if (!saveError) {
           var next = JSON.stringify(host.snapshot());
-          // A different page saved since we loaded or last saved. This page's in-memory profile is stale.
-          if (localStorage.getItem(STORAGE_KEY) !== savedRaw) {
-            saveConflict = new Error('Another tab changed the save. Reload this tab before saving again.');
-            console.warn('[web-host] ' + saveConflict.message);
-          } else {
-            localStorage.setItem(STORAGE_KEY, next);
-            savedRaw = next;
-          }
+          try {
+            // A different page saved since we loaded or last saved. This page's in-memory profile is stale.
+            if (storage.getItem(STORAGE_KEY) !== savedRaw) {
+              saveError = new Error('Another tab changed the save. Reload this tab before saving again.');
+              console.warn('[web-host] ' + saveError.message);
+            } else {
+              storage.setItem(STORAGE_KEY, next);
+              savedRaw = next;
+            }
+          } catch (e) { storageFailed(e); }
         }
-        if (urgent && saveConflict) throw saveConflict;
+        if (urgent && saveError) throw saveError;
       }
       // Match callbacks and every client message batch their writes; save-editor writes are immediate and may throw.
       function persist(urgent) {
         if (urgent) return write(true);
-        if (saveConflict) return;
+        if (saveError) return;
         clearTimeout(timer);
         timer = setTimeout(function () {
           try { write(); } catch (e) { console.error('[web-host] Save failed', e); }
@@ -158,12 +167,15 @@
           log: function (line) { console.log(line); },
         });
       }
-      var changed;
-      host = createHost(readSaved(savedRaw));
+      var changed, saved = null;
+      try { if (raw) saved = JSON.parse(raw); }
+      catch (e) { backupCorrupt(); }
+      host = createHost(saved);
       try { changed = host.load(); }
       catch (e) {
+        if (saved === null) throw e;
         // Valid JSON whose lobby data cannot be loaded.
-        backupCorrupt(savedRaw);
+        backupCorrupt();
         host = createHost(null);
         changed = host.load();
       }

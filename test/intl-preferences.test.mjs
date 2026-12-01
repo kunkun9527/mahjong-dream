@@ -102,6 +102,10 @@ test('the international preferences patch changes only the language and terms in
   assert.strictEqual(setInt(after, 'user_terms', 1), after);
 });
 
+test('startup proceeds when indexedDB.open synchronously denies access to preferences', async () => {
+  await boot({ indexedDB: { open() { throw new DOMException('fixture storage failure', 'SecurityError'); } } });
+});
+
 test('the first international launch creates the correct IDBFS directory and preferences, accepts the terms by default, and a second launch does not write again', async () => {
   const fake = fakeIDB([], { upgrade: true });
   await boot(fake);

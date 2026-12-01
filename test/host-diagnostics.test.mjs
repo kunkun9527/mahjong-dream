@@ -6,19 +6,21 @@ import vm from 'node:vm';
 const source = await fs.readFile(new URL('../web-host.js', import.meta.url), 'utf8');
 const PROFILE_KEY = 'mahjong-dream/profile';
 
-function page(t, storage = new Map(), mode = 'node', search = '') {
+function page(t, storage = new Map(), mode = 'node', search = '', setup) {
   t?.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100_000 });
-  const listeners = new Map(), requests = [], downloads = [];
+  const listeners = new Map(), requests = [], downloads = [], alerts = [], notices = [];
   const host = { load: () => false, attach() {}, recoverMatch: async () => {}, snapshot: () => ({}), touch: () => false };
   const context = vm.createContext({
     console: { log() {}, warn() {}, error() {} },
     Date, Promise, JSON, Error, Blob, URLSearchParams, setTimeout, clearTimeout,
     URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
     sessionStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-    localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
-    location: { search }, navigator: {}, alert() {},
+    localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key) },
+    location: { search }, navigator: {}, alert: (message) => alerts.push(message),
     document: {
-      createElement: () => ({ click() { downloads.push(this.download); } }),
+      createElement: () => ({ style: {}, setAttribute() {}, click() { downloads.push(this.download); } }),
+      body: { appendChild: (node) => notices.push(node.textContent) },
       head: { appendChild: (script) => script.onload() }
     },
     __mjHostMode: mode,
@@ -35,8 +37,9 @@ function page(t, storage = new Map(), mode = 'node', search = '') {
   });
   context.window = context;
   context.__mj.server.FakeWebSocket.prototype.send = () => {};
+  setup?.(context, host);
   vm.runInContext(source, context, { filename: 'web-host.js' });
-  return { context, requests, downloads, storage, host,
+  return { context, requests, downloads, storage, host, alerts, notices,
     emit: (name, event) => listeners.get(name)?.forEach((callback) => callback(event)) };
 }
 
@@ -131,6 +134,69 @@ test('the static host restores logs for this tab; the ring buffer is bounded and
   assert.match(text, /host=browser/);
   assert.match(text, /line-5099/);
   assert.equal(downloads.length, 1);
+});
+
+const LEGACY_KEY = 'mahjong-dream-snapshot/profile';
+const blocked = (name) => { throw new DOMException('fixture storage failure', name); };
+
+for (const failure of ['getter denied', 'read denied', 'quota on first write', 'quota on legacy migration', 'quota on corrupt backup']) {
+  test(`the static host remains playable and warns once when storage fails: ${failure}`, async (t) => {
+    const storage = new Map();
+    if (failure === 'quota on legacy migration') storage.set(LEGACY_KEY, '{"nickname":"old"}');
+    if (failure === 'quota on corrupt backup') storage.set(PROFILE_KEY, '{not json');
+    const before = new Map(storage);
+    let loaded, messages = 0, writeAttempts = 0;
+    const app = page(t, storage, 'browser', '', (context, host) => {
+      if (failure === 'getter denied') Object.defineProperty(context, 'localStorage', { get: () => blocked('SecurityError') });
+      else if (failure === 'read denied') context.localStorage.getItem = () => blocked('SecurityError');
+      else context.localStorage.setItem = () => { writeAttempts++; blocked('QuotaExceededError'); };
+      context.__mj.host.createProfileHost = (_server, profile, { persist }) => {
+        loaded = profile;
+        host.handle = async ({ action }) => action === 'export' ? host.snapshot() : persist(true);
+        return host;
+      };
+      host.load = () => true;
+      host.snapshot = () => ({ messages });
+      host.touch = () => true;
+      context.__mj.server.FakeWebSocket.prototype.send = () => { messages++; };
+    });
+    await app.context.__mjHost.ready;
+    assert.equal(loaded?.nickname ?? null, failure === 'quota on legacy migration' ? 'old' : null);
+    assert.deepEqual(app.alerts, [], 'the startup error dialog must not be shown');
+    assert.equal(app.notices.length, 1);
+    assert.match(app.notices[0], /progress will not be saved/i);
+    app.context.__mj.server.FakeWebSocket.prototype.send();
+    t.mock.timers.tick(300);
+    app.emit('pagehide', {});
+    assert.equal((await app.context.__mjHost.request({ action: 'export' })).messages, 1);
+    await assert.rejects(app.context.__mjHost.request({ action: 'edit' }), /progress will not be saved/i);
+    assert.equal(app.notices.length, 1);
+    assert.equal(writeAttempts, failure.startsWith('quota') ? 1 : 0);
+    const saves = new Map([...storage].filter(([key]) => key.startsWith(PROFILE_KEY) || key === LEGACY_KEY));
+    assert.deepEqual(saves, before, 'temporary play cannot replace any existing save');
+  });
+}
+
+test('an empty current save slot can still migrate a valid legacy save', async (t) => {
+  const saved = '{"nickname":"legacy"}';
+  const app = page(t, new Map([[PROFILE_KEY, ''], [LEGACY_KEY, saved]]), 'browser');
+  await app.context.__mjHost.ready;
+  assert.equal(app.storage.get(PROFILE_KEY), saved);
+  assert.equal(app.storage.has(LEGACY_KEY), false);
+  assert.deepEqual(app.notices, []);
+});
+
+test('the static host warns if its save stops working after it has loaded an existing profile', async (t) => {
+  const saved = '{"nickname":"old"}';
+  const app = page(t, new Map([[PROFILE_KEY, saved]]), 'browser');
+  await app.context.__mjHost.ready;
+  assert.deepEqual(app.notices, []);
+  app.host.snapshot = () => ({ nickname: 'new' });
+  app.context.localStorage.setItem = () => blocked('QuotaExceededError');
+  app.context.__mj.server.FakeWebSocket.prototype.send();
+  t.mock.timers.tick(300);
+  assert.match(app.notices[0], /progress will not be saved/i);
+  assert.equal(app.storage.get(PROFILE_KEY), saved);
 });
 
 test('leaving a static-host match saves the current clock even if no write is queued', async (t) => {

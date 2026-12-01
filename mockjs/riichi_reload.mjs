@@ -104,7 +104,7 @@ export function foldRiichiFrames(frames, mySeat) {
  * Action window, scores, riichi, furiten, waits and timers are read from the engine's current values; all of them concern only the human seat or public information.
  * Returns null during the prepare phase, when the hand has ended, when 0 tiles remain (the original client does not use Reload then), or while waiting for a robbing-kan / robbing-North window.
  */
-export function buildRiichiReloadScene(frames, engine, mySeat = 0, now = Date.now()) {
+export function buildRiichiReloadScene(frames, engine, mySeat = 0) {
   const state = foldRiichiFrames(frames, mySeat);
   if (!state || state.remain <= 0 || engine.handEnded) return null;
   const me = engine.players[mySeat];
@@ -118,7 +118,7 @@ export function buildRiichiReloadScene(frames, engine, mySeat = 0, now = Date.no
     hand.splice(hand.indexOf(me.drawnTile), 1);
     hand.push(me.drawnTile);
   }
-  const time = engine.humanTime(now);
+  const time = engine.humanTime();
   const internalState = {};
   for (const [key, value] of Object.entries(engine.internalState)) internalState[key] = value ? 1 : 0;
   const users = state.players.map((folded) => {
