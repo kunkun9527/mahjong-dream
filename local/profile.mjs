@@ -23,9 +23,39 @@ export async function loadProfile(directory) {
 }
 
 export async function saveProfile(directory, profile) {
-  const body = `${JSON.stringify(normalizeProfile(profile), null, 2)}\n`;
-  await fs.mkdir(directory, { recursive: true });
-  const file = path.join(directory, 'profile.json');
+  await writeAtomic(path.join(directory, 'profile.json'), `${JSON.stringify(normalizeProfile(profile), null, 2)}\n`);
+}
+
+// Game records (mockjs/paipu.mjs): one JSON file per record in <userdata>/paipu, record bytes as base64.
+const paipuDirectory = (directory) => path.join(directory, 'paipu');
+
+export async function loadPaipu(directory) {
+  const folder = paipuDirectory(directory);
+  let names;
+  try { names = await fs.readdir(folder); }
+  catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  const entries = [];
+  for (const name of names.filter((item) => /^\d+\.json$/.test(item))) {
+    try { entries.push(JSON.parse(await fs.readFile(path.join(folder, name), 'utf8'))); }
+    catch (error) { console.warn(`[local] Skipped unreadable game record ${name}: ${error.message}`); }
+  }
+  return entries;
+}
+
+export async function savePaipuEntry(directory, entry) {
+  const body = JSON.stringify({ ...entry, record: Buffer.from(entry.record).toString('base64') });
+  await writeAtomic(path.join(paipuDirectory(directory), `${entry.id}.json`), body);
+}
+
+export async function removePaipuEntry(directory, id) {
+  await fs.rm(path.join(paipuDirectory(directory), `${Number(id)}.json`), { force: true });
+}
+
+async function writeAtomic(file, body) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   try {
     await fs.writeFile(temporary, body, 'utf8');

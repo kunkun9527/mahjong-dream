@@ -6,7 +6,7 @@ Node 宿主（ADR 0007）：启动器、静态文件 + 回环 WebSocket 服务�
 ## Key files
 - `launcher.mjs` — `npm start` / `start-game.bat` 入口；fork `server.mjs`，等端口就绪后打开 Edge/Chrome，默认端口 8765（保持浏览器偏好来源），仅转发 `--players/--length` 为 URL 参数；语言由国际版设置记忆。
 - `server.mjs` — HTTP（MIME、Range、路径穿越防护；派生计时 WASM 加 `Content-Encoding: br`；其他 `.unityweb` 由 loader 解压）+ `/ws` 单活动连接租约；`/host-mode.js` 返回 `node`；`POST /api/profile`（仅同源 JSON）转给档案宿主。启动时依次 import `mock/proto.js`、`mock/data.js`、`mock/userdata.js`、`mockjs/browser_entry.mjs`、`mock/server.js`，再用 `globalThis.__mj.server` 处理消息。
-- `profile.mjs` — `userdata/profile.json` 的读取、损坏备份和原子写入；默认值、规范化、段位、战绩从 `mockjs/profile.mjs` 转出。
+- `profile.mjs` — `userdata/profile.json` 的读取、损坏备份和原子写入；牌谱 `userdata/paipu/<id>.json` 的读取、写入、删除（`server.mjs` 排队串行）；默认值、规范化、段位、战绩从 `mockjs/profile.mjs` 转出。
 
 ## Flow
 浏览器 → `/ws` → `mock.FakeWebSocket` 派发 → `profile_host` 挂在会话上的回调 → `persistSoon()`（50 ms 合并）把档案与 `lobbyData` 串行写盘；修改器请求走 `saveNow()`，写盘完成后才应答。

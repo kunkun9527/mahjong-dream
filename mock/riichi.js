@@ -14388,7 +14388,7 @@
       this.xunNum = 1;
       const dealerActions = this.turnActions(this.dealerSeat, true);
       this.expectDraw(this.dealerSeat, true, dealerActions, [], this.baseTime + 3);
-      this.emit(RiichiMsg.ENtfGameStart, {
+      const gameStart = {
         changWind: this.roundWind - 1,
         juNum: this.juNum + 1,
         // The real client is 1-based (East = 1); internally it stays 0-based
@@ -14420,6 +14420,10 @@
         duiCardsStrSaltEncode: "",
         ServerRedundantTimeOut: 0,
         FirstGameStartRedundantTimeOut: 0
+      };
+      this.emit(RiichiMsg.ENtfGameStart, gameStart, {
+        ...gameStart,
+        userInfos: gameStart.userInfos.map((u) => ({ ...u, handCards: players[u.seat].hand.slice() }))
       });
       await this._d(this.T.step);
       await this.awaitTurn(this.dealerSeat, true, true);
@@ -14585,19 +14589,20 @@
       if (!this._expectedDraw && this._bufferedDraw == null) this.expectDraw(seat, drew, can, cantPlays);
       if (drew && !skipNotify) {
         const newBao = this.takeDoraAnnouncement();
-        this.emit(RiichiMsg.ENtfSendCard, {
+        const userInfos = this.players.map((q) => ({
+          seat: q.seat,
+          card: q.seat === seat && (q.isHuman || this.autoHuman) ? p.drawnTile : 0,
+          tingInfos: q.seat === seat ? this.buildTingInfos(p) : q.isHuman ? this.buildTingInfos(q) : [],
+          canPlayActions: q.seat === seat ? can : [],
+          leftTimer: q.isHuman ? this.humanTime().leftTimer : 0,
+          isZhenTing: this.isFuriten(q),
+          xunNum: this.xunNum,
+          zhenTingTypes: this.furitenTypes(q)
+        }));
+        this.emit(RiichiMsg.ENtfSendCard, { seat, baoPreCard: newBao, userInfos }, {
           seat,
           baoPreCard: newBao,
-          userInfos: this.players.map((q) => ({
-            seat: q.seat,
-            card: q.seat === seat && (q.isHuman || this.autoHuman) ? p.drawnTile : 0,
-            tingInfos: q.seat === seat ? this.buildTingInfos(p) : q.isHuman ? this.buildTingInfos(q) : [],
-            canPlayActions: q.seat === seat ? can : [],
-            leftTimer: q.isHuman ? this.humanTime().leftTimer : 0,
-            isZhenTing: this.isFuriten(q),
-            xunNum: this.xunNum,
-            zhenTingTypes: this.furitenTypes(q)
-          }))
+          userInfos: userInfos.map((u) => u.seat === seat ? { ...u, card: p.drawnTile } : u)
         });
         await this._d(this.T.think);
       }
@@ -19723,7 +19728,7 @@
     return number;
   }
   function createProfileHost(mock, profile, { persist, log = () => {
-  } }) {
+  }, paipu = null }) {
     let session = null;
     function load() {
       if (profile.lobbyData) mock.setUserdata(base64ToBytes(profile.lobbyData));
@@ -19753,6 +19758,7 @@
     }
     function wire(sess) {
       sess.localProfile = profile;
+      sess.paipu = paipu;
       sess.internalState = { ...profile.settings.internalState };
       sess.onNicknameChange = (nickname) => {
         profile.nickname = nickname;
@@ -19893,7 +19899,8 @@
     }
     const ACTIONS = {
       state: () => state(),
-      export: () => snapshot(),
+      // Game records travel with an exported save; an import without them keeps the current ones.
+      export: () => paipu ? { ...snapshot(), paipu: paipu.exportAll() } : snapshot(),
       edit: (request) => {
         edit(request.changes || {});
         return state();
@@ -19905,11 +19912,17 @@
       // An imported save never resumes the match it may have been exported in.
       import: (request) => {
         const next = request.profile;
-        replace(next && typeof next === "object" && !Array.isArray(next) ? { ...next, activeMatch: null } : next);
+        const records = next && typeof next === "object" && Array.isArray(next.paipu) ? next.paipu : null;
+        if (next && typeof next === "object" && !Array.isArray(next)) {
+          const { paipu: _records, ...rest } = next;
+          replace({ ...rest, activeMatch: null });
+        } else replace(next);
+        if (paipu && records) paipu.replaceAll(records);
         return state();
       },
       reset: () => {
         replace(createDefaultProfile());
+        paipu?.replaceAll([]);
         return state();
       },
       dismissNotice: () => {
@@ -19930,6 +19943,126 @@
     return { load, snapshot, attach, handle, touch, recoverMatch, get session() {
       return session;
     } };
+  }
+
+  // mockjs/paipu.mjs
+  init_process_shim();
+  var PAIPU_LIMIT = 100;
+  var PAIPU_PAGE = 20;
+  var CONDITION_ALL = -1;
+  var CONDITION_COLLECTED = -2;
+  function normalizePaipuEntry(value) {
+    if (!value || typeof value !== "object") return null;
+    const id = Number(value.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof value.paipuId !== "string" || !value.paipuId) return null;
+    const summary = value.summary;
+    if (!summary || typeof summary !== "object" || !Array.isArray(summary.users)) return null;
+    let record = value.record;
+    if (typeof record === "string") {
+      try {
+        record = base64ToBytes(record);
+      } catch {
+        return null;
+      }
+    } else if (record instanceof ArrayBuffer) record = new Uint8Array(record);
+    else if (ArrayBuffer.isView(record)) record = new Uint8Array(record.buffer, record.byteOffset, record.byteLength);
+    if (!(record instanceof Uint8Array) || !record.length) return null;
+    return {
+      id,
+      paipuId: value.paipuId,
+      time: Number(value.time) || Math.floor(id / 1e3),
+      collected: !!value.collected,
+      collectName: typeof value.collectName === "string" ? value.collectName : "",
+      summary,
+      record
+    };
+  }
+  function createPaipuStore({ entries = [], save = () => {
+  }, remove = () => {
+  }, limit = PAIPU_LIMIT, log = () => {
+  } } = {}) {
+    let list = [];
+    let lastId = 0;
+    const persist = (task, what) => {
+      try {
+        const result = task();
+        if (result && typeof result.catch === "function") result.catch((error) => log(`[paipu] ${what} failed: ${error?.message || error}`));
+      } catch (error) {
+        log(`[paipu] ${what} failed: ${error?.message || error}`);
+      }
+    };
+    function setAll(next) {
+      const byId = /* @__PURE__ */ new Map();
+      for (const value of next || []) {
+        const entry = normalizePaipuEntry(value);
+        if (entry) byId.set(entry.id, entry);
+      }
+      list = [...byId.values()].sort((a, b) => b.id - a.id);
+      lastId = list.reduce((max, entry) => Math.max(max, entry.id), 0);
+    }
+    function trim() {
+      let kept = 0;
+      const dropped = [];
+      list = list.filter((entry) => {
+        if (entry.collected || ++kept <= limit) return true;
+        dropped.push(entry.id);
+        return false;
+      });
+      for (const id of dropped) persist(() => remove(id), `remove ${id}`);
+    }
+    setAll(entries);
+    return {
+      /** Add a finished match; returns the stored entry. */
+      add({ summary, record, paipuId, now = Date.now() }) {
+        const id = Math.max(now, lastId + 1);
+        lastId = id;
+        const entry = normalizePaipuEntry({ id, paipuId: paipuId || `mj${id.toString(36)}`, time: Math.floor(id / 1e3), summary, record });
+        if (!entry) throw new TypeError("Invalid game record");
+        list.unshift(entry);
+        persist(() => save(entry), `save ${id}`);
+        trim();
+        return entry;
+      },
+      /** Newest first. condition -1 all / -2 collected / roomType; lastSummaryID pages; times are Unix seconds (0 = open). */
+      list({ condition = CONDITION_ALL, lastSummaryID = 0, timeStart = 0, timeEnd = 0, page = PAIPU_PAGE } = {}) {
+        return list.filter((entry) => {
+          if (lastSummaryID > 0 && entry.id >= lastSummaryID) return false;
+          if (timeStart > 0 && entry.time < timeStart) return false;
+          if (timeEnd > 0 && entry.time > timeEnd) return false;
+          if (condition === CONDITION_COLLECTED) return entry.collected;
+          return condition === CONDITION_ALL || condition == null || entry.summary.roomType === condition;
+        }).slice(0, page);
+      },
+      get(paipuId) {
+        return list.find((entry) => entry.paipuId === paipuId) || null;
+      },
+      /** Mark a record as collected (or not); returns the entry, or null when it does not exist. */
+      collect(id, collected, name = "") {
+        const entry = list.find((item) => item.id === id);
+        if (!entry) return null;
+        entry.collected = !!collected;
+        entry.collectName = collected ? String(name || "") : "";
+        persist(() => save(entry), `save ${id}`);
+        if (!collected) trim();
+        return entry;
+      },
+      get size() {
+        return list.length;
+      },
+      /** Plain JSON for the save file: record bytes as base64, newest first. */
+      exportAll() {
+        return list.map((entry) => ({ ...entry, record: bytesToBase64(entry.record) }));
+      },
+      /** Replace every record (import, new account); persistence is updated to match. */
+      replaceAll(next) {
+        const before = list;
+        setAll(next);
+        const keep = new Set(list.map((entry) => entry.id));
+        for (const entry of before) if (!keep.has(entry.id)) persist(() => remove(entry.id), `remove ${entry.id}`);
+        for (const entry of list) persist(() => save(entry), `save ${entry.id}`);
+        trim();
+      }
+    };
   }
 
   // mockjs/npc_roster.mjs
@@ -20086,14 +20219,15 @@
       this.engine = null;
       this.stopped = false;
       this.matchOver = false;
+      this.paipuHands = [];
     }
     /** A new connection has not yet synced its auto-action toggles and must not inherit the old page's authorization; this does not change saves or timers. */
     resetClientSettings() {
       this.clientInternalState = {};
       if (this.engine) this.engine.setInternalState({ 1: false, 2: false, 3: false, 4: false, 5: false });
     }
-    /** Encode and push one server event back */
-    send(ev, payload) {
+    /** Encode and push one server event back; full: the same event with every tile face shown, for the game record. */
+    send(ev, payload, full) {
       if (this.stopped) return;
       const name = MSG_NAME[ev];
       if (!name) {
@@ -20116,7 +20250,20 @@
         this.log("[riichi] Encode failed " + name + ": " + e.message);
         return;
       }
+      if (ev >= RiichiMsg.ENtfToPrepare && ev <= RiichiMsg.ENtfGameStop) {
+        let record = bytes;
+        try {
+          if (full) record = encodeMsg(name, full);
+        } catch (e) {
+          this.log("[paipu] Encode failed " + name + ": " + e.message);
+        }
+        this.recordPaipu(ev, record);
+      }
       this.onFrame(ev, bytes);
+    }
+    recordPaipu(ev, bytes) {
+      if (ev === RiichiMsg.ENtfToPrepare || !this.paipuHands.length) this.paipuHands.push([]);
+      this.paipuHands[this.paipuHands.length - 1].push([ev, bytes, Date.now()]);
     }
     /** Lazily create the engine. When a match (East-wind game) ends, the session is over: the engine stops and matchOver is set,
      *  and the engine must NEVER be rebuilt in the same session afterwards: a new match must be re-matched by the client via 20403,
@@ -20162,7 +20309,7 @@
         },
         onFinalResult: (scores, engine, humanWin) => this.onFinalResult(scores, engine, humanWin),
         // false = human at seat 0, true = AI plays for them (for testing)
-        emit: (ev, payload) => this.send(ev, payload),
+        emit: (ev, payload, full) => this.send(ev, payload, full),
         onFinish: (scores) => {
           this.matchOver = true;
           this.onFinish(scores.slice(), eng);
@@ -20288,7 +20435,7 @@
   _MJ.shop = shop_exports;
   _MJ.oneRound = one_round_exports;
   _MJ.npc = npc_roster_exports;
-  _MJ.host = { createProfileHost, createDefaultProfile, normalizeProfile };
+  _MJ.host = { createProfileHost, createDefaultProfile, normalizeProfile, createPaipuStore };
   _MJ.riichi = {
     RiichiSession,
     GameEngine,

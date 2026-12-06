@@ -8,6 +8,8 @@
   // One github.io origin is shared by all of a user's project pages, so the key carries the project name.
   var STORAGE_KEY = 'mahjong-dream/profile';
   var LEGACY_KEY = 'mahjong-dream-snapshot/profile'; // before the project was renamed
+  // Game records (mockjs/paipu.mjs) are too large for localStorage: one IndexedDB row per record, keyed by id.
+  var PAIPU_DB = 'mahjong-dream', PAIPU_STORE = 'paipu';
   var mode = window.__mjHostMode === 'node' ? 'node' : 'browser';
   var debug = new URLSearchParams(location.search).get('mjDebug') === '1';
   var diagnosticLines = [], pendingLines = [], diagnosticTimer = null;
@@ -37,7 +39,7 @@
       original.apply(console, args);
       var first = String(args[0] || '');
       // Unity/SDK progress stays in DevTools, not the diagnostic file. Unknown warnings/errors stay visible.
-      if (!debug && ((name === 'log' && !/^\[(?:riichi|hand|discard|meld|kan|win|draw|clock|human|timeout|client|claim|clock-request|reload|resync|request|mock|local|offline|clock-bridge|web-host)\]/.test(first))
+      if (!debug && ((name === 'log' && !/^\[(?:riichi|hand|discard|meld|kan|win|draw|clock|human|timeout|client|claim|clock-request|reload|resync|request|mock|local|offline|clock-bridge|web-host|paipu)\]/.test(first))
         || /^warning: \d+ FS\.syncfs operations in flight at once, probably just doing extra work$/.test(first))) return;
       // Preserve the first asset warning, not one copy per particle emitter or reconnect.
       var meshWarning = name === 'warn' && /^No mesh data available for mesh ([^\n]+) on particle system [^\n]+\. Make sure Read\/Write Enabled is set in the importer to work on the particle system renderer\s*$/.exec(first);
@@ -96,11 +98,56 @@
     });
   }
 
+  function idbRequest(request) {
+    return new Promise(function (resolve, reject) {
+      request.onsuccess = function () { resolve(request.result); };
+      request.onerror = function () { reject(request.error); };
+    });
+  }
+
+  /** Open the game-record database; resolves to { db, entries } or, when IndexedDB is unavailable, { db: null, entries: [] }. */
+  function openPaipu() {
+    var opened;
+    try {
+      var request = indexedDB.open(PAIPU_DB, 1);
+      request.onupgradeneeded = function () { request.result.createObjectStore(PAIPU_STORE, { keyPath: 'id' }); };
+      opened = idbRequest(request);
+    } catch (e) { opened = Promise.reject(e); }
+    return opened.then(function (db) {
+      return idbRequest(db.transaction(PAIPU_STORE, 'readonly').objectStore(PAIPU_STORE).getAll()).then(function (entries) {
+        return { db: db, entries: entries };
+      });
+    }).catch(function (error) {
+      console.warn('[web-host] Game records are unavailable in this browser; they will not be kept', error);
+      return { db: null, entries: [] };
+    });
+  }
+
+  function paipuWrite(db, change) {
+    if (!db) return Promise.resolve();
+    var transaction = db.transaction(PAIPU_STORE, 'readwrite');
+    change(transaction.objectStore(PAIPU_STORE));
+    return new Promise(function (resolve, reject) {
+      transaction.oncomplete = function () { resolve(); };
+      transaction.onerror = transaction.onabort = function () { reject(transaction.error); };
+    });
+  }
+
   function bootBrowser() {
+    var paipuDb = null, paipuEntries = [];
     return BACKEND.reduce(function (chain, src) {
       return chain.then(function () { return loadScript(src); });
-    }, Promise.resolve()).then(function () {
+    }, Promise.resolve()).then(openPaipu).then(function (opened) {
+      paipuDb = opened.db;
+      paipuEntries = opened.entries;
+    }).then(function () {
       var mj = window.__mj;
+      var paipu = mj.host.createPaipuStore({
+        entries: paipuEntries,
+        save: function (entry) { return paipuWrite(paipuDb, function (store) { store.put(entry); }); },
+        remove: function (id) { return paipuWrite(paipuDb, function (store) { store.delete(id); }); },
+        log: function (line) { console.warn(line); },
+      });
       mj.server.quiet(!debug);
       var host = null, timer = null, storage, savedRaw = null, raw = null, saveError = null;
       function storageFailed(error) {
@@ -165,6 +212,7 @@
         return mj.host.createProfileHost(mj.server, mj.host.normalizeProfile(saved), {
           persist: persist,
           log: function (line) { console.log(line); },
+          paipu: paipu,
         });
       }
       var changed, saved = null;

@@ -30,7 +30,7 @@ export function bytesToBase64(bytes) {
   return btoa(text);
 }
 
-function base64ToBytes(text) {
+export function base64ToBytes(text) {
   const raw = atob(text);
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
@@ -46,8 +46,9 @@ function integerIn(value, min, max, label) {
 /**
  * mock: globalThis.__mj.server; profile: normalized profile object, mutated in place;
  * persist(urgent): stores host.snapshot(); urgent writes (save editor) are awaited, others may be batched.
+ * paipu: game record store (mockjs/paipu.mjs) with its own persistence; without it no records are kept.
  */
-export function createProfileHost(mock, profile, { persist, log = () => {} }) {
+export function createProfileHost(mock, profile, { persist, log = () => {}, paipu = null }) {
   let session = null;
 
   /** Load profile.lobbyData into the mock; returns true when the one-time grant or content normalization changed the save. */
@@ -85,6 +86,7 @@ export function createProfileHost(mock, profile, { persist, log = () => {} }) {
 
   function wire(sess) {
     sess.localProfile = profile;
+    sess.paipu = paipu;
     sess.internalState = { ...profile.settings.internalState };
     sess.onNicknameChange = (nickname) => {
       profile.nickname = nickname;
@@ -249,16 +251,22 @@ export function createProfileHost(mock, profile, { persist, log = () => {} }) {
 
   const ACTIONS = {
     state: () => state(),
-    export: () => snapshot(),
+    // Game records travel with an exported save; an import without them keeps the current ones.
+    export: () => (paipu ? { ...snapshot(), paipu: paipu.exportAll() } : snapshot()),
     edit: (request) => { edit(request.changes || {}); return state(); },
     resetStats: () => { resetStats(); return state(); },
     // An imported save never resumes the match it may have been exported in.
     import: (request) => {
       const next = request.profile;
-      replace(next && typeof next === 'object' && !Array.isArray(next) ? { ...next, activeMatch: null } : next);
+      const records = next && typeof next === 'object' && Array.isArray(next.paipu) ? next.paipu : null;
+      if (next && typeof next === 'object' && !Array.isArray(next)) {
+        const { paipu: _records, ...rest } = next;
+        replace({ ...rest, activeMatch: null });
+      } else replace(next);
+      if (paipu && records) paipu.replaceAll(records);
       return state();
     },
-    reset: () => { replace(createDefaultProfile()); return state(); },
+    reset: () => { replace(createDefaultProfile()); paipu?.replaceAll([]); return state(); },
     dismissNotice: () => { profile.notice = null; return state(); },
   };
   const READ_ONLY = new Set(['state', 'export']);

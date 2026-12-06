@@ -45,7 +45,9 @@ The original 3D anime-style client, characters, voices and table animations are 
   - **Reset Match Records**: clear your statistics. Rank and wallet stay.
   - **Export / Import**: save your progress as a JSON file or load one. The same file works in the offline version.
   - **New Account**: start over.
+  - Exports include your game logs, so a backup keeps them too.
   - Editing is locked during a match. Finish or leave the match first.
+- **Game logs:** the **Log** button on the room-select screen lists your last 100 finished matches plus any you bookmark. The replay can show every player's hand.
 - Both versions can resume a match after a refresh. If you leave for over five minutes, the AI finishes the match instead. Use one game tab in the browser version: a tab with an older save cannot persist further progress.
 
 ## Offline Version (Windows)

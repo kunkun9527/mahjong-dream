@@ -6,8 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { format } from 'node:util';
 import { WebSocketServer, WebSocket } from 'ws';
 
-import { loadProfile, saveProfile } from './profile.mjs';
+import { loadPaipu, loadProfile, removePaipuEntry, savePaipuEntry, saveProfile } from './profile.mjs';
 import { createProfileHost, AWAY_LIMIT_MS } from '../mockjs/profile_host.mjs';
+import { createPaipuStore } from '../mockjs/paipu.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The service owns the durable sink; console output is not used as a file transport.
@@ -75,9 +76,19 @@ function persistSoon() {
 }
 
 // Match callbacks batch their writes; the save editor (urgent) waits until the file is written.
+// Game records are written one file each, queued so a save and a later removal of the same record keep their order.
+let paipuChain = Promise.resolve();
+const queuePaipu = (task) => (paipuChain = paipuChain.then(task, task));
+const paipu = createPaipuStore({
+  entries: await loadPaipu(userdataDirectory),
+  save: (entry) => queuePaipu(() => savePaipuEntry(userdataDirectory, entry)),
+  remove: (id) => queuePaipu(() => removePaipuEntry(userdataDirectory, id)),
+  log: (line) => console.warn(line),
+});
 const profileHost = createProfileHost(mock, profile, {
   persist: (urgent) => (urgent ? saveNow() : persistSoon()),
   log: (line) => console.log(line),
+  paipu,
 });
 // The grant and the completion marker must be persisted together before serving; a failed write must not pretend the upgrade succeeded.
 if (profileHost.load()) await saveProfile(userdataDirectory, profileHost.snapshot());
@@ -186,7 +197,8 @@ async function sendStatic(request, response) {
 
 // Static hosting serves host-mode.js as-is ('browser'); this service answers it so the page uses /ws and /api/profile instead.
 const HOST_MODE_SCRIPT = "window.__mjHostMode = 'node';\n";
-const MAX_API_BODY = 16 * 1024 * 1024;
+// An imported save carries its game records (about 40-200 KB of base64 each, 100 kept plus collected ones).
+const MAX_API_BODY = 64 * 1024 * 1024;
 
 async function readJson(request) {
   const chunks = [];

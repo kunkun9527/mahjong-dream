@@ -4,7 +4,7 @@
 原客户端兼容层：以 IIFE 形式挂到 `globalThis.__mj`，既能在浏览器直接加载，也被 `local/server.mjs` 在 Node 中 import。负责外层 wrapper 协议、大厅数据、消息处理器、匹配和对局桥接。
 
 ## Key files
-- `server.js` — 核心。`Session`、`HANDLERS[msgId]`、`dispatch`、`FakeWebSocket`；匹配 20403（立直、一局战；其他玩法回离线提示）、对局通道 20018、重连 20162、离桌 20102、商店 100500/100502、用户数据查询 100141。
+- `server.js` — 核心。`Session`、`HANDLERS[msgId]`、`dispatch`、`FakeWebSocket`；匹配 20403（立直、一局战；其他玩法回离线提示）、对局通道 20018、重连 20162、离桌 20102、商店 100500/100502、用户数据查询 100141、牌谱 20801/20901/20803/20805（`savePaipu` 在整场结束时生成）。
 - `userdata.js` — 大厅用户数据（DT 模块：6 背包道具、30 商店、41/42 段位与档案等）的可变模型；增量通过 wrapper f24 `DataChangeNotify` 回推。
 - `proto.js` — 无 schema 的 protobuf wire 编解码（`P.W()` 写、`dict` 读）。
 - `data.js` — 抓包得到的初始大厅数据与消息名表（生成数据，不要手改）。

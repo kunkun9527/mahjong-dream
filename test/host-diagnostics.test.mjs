@@ -25,7 +25,7 @@ function page(t, storage = new Map(), mode = 'node', search = '', setup) {
     },
     __mjHostMode: mode,
     __mj: { server: { quiet() {}, FakeWebSocket: function () {} },
-      host: { normalizeProfile: (saved) => saved, createProfileHost: () => host } },
+      host: { normalizeProfile: (saved) => saved, createProfileHost: () => host, createPaipuStore: () => ({}) } },
     fetch: async (url, options) => {
       requests.push({ url, options });
       return { ok: true, text: async () => context.serverDiagnosticText || '[clock] server-fixture\n' };

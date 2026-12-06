@@ -6,6 +6,7 @@ import * as shop from './shop.mjs';
 import * as oneRound from './one_round.mjs';
 import { buildRiichiReloadScene } from './riichi_reload.mjs';
 import { createProfileHost } from './profile_host.mjs';
+import { createPaipuStore } from './paipu.mjs';
 import { createDefaultProfile, normalizeProfile } from './profile.mjs';
 import * as npc from './npc_roster.mjs';
 
@@ -90,14 +91,17 @@ var RiichiSession = class {
     this.engine = null;
     this.stopped = false;
     this.matchOver = false;
+    // Game record (paipu): every notification of this match, one list per hand of [ev, bytes, ms],
+    // with all tile faces shown (see the third emit argument in engine.mjs).
+    this.paipuHands = [];
   }
   /** A new connection has not yet synced its auto-action toggles and must not inherit the old page's authorization; this does not change saves or timers. */
   resetClientSettings() {
     this.clientInternalState = {};
     if (this.engine) this.engine.setInternalState({ 1: false, 2: false, 3: false, 4: false, 5: false });
   }
-  /** Encode and push one server event back */
-  send(ev, payload) {
+  /** Encode and push one server event back; full: the same event with every tile face shown, for the game record. */
+  send(ev, payload, full) {
     if (this.stopped) return;
     const name = MSG_NAME[ev];
     if (!name) {
@@ -120,7 +124,20 @@ var RiichiSession = class {
       this.log("[riichi] Encode failed " + name + ": " + e.message);
       return;
     }
+    if (ev >= RiichiMsg.ENtfToPrepare && ev <= RiichiMsg.ENtfGameStop) {
+      let record = bytes;
+      try {
+        if (full) record = encodeMsg(name, full);
+      } catch (e) {
+        this.log("[paipu] Encode failed " + name + ": " + e.message);
+      }
+      this.recordPaipu(ev, record);
+    }
     this.onFrame(ev, bytes);
+  }
+  recordPaipu(ev, bytes) {
+    if (ev === RiichiMsg.ENtfToPrepare || !this.paipuHands.length) this.paipuHands.push([]);
+    this.paipuHands[this.paipuHands.length - 1].push([ev, bytes, Date.now()]);
   }
   /** Lazily create the engine. When a match (East-wind game) ends, the session is over: the engine stops and matchOver is set,
    *  and the engine must NEVER be rebuilt in the same session afterwards: a new match must be re-matched by the client via 20403,
@@ -164,7 +181,7 @@ var RiichiSession = class {
       },
       onFinalResult: (scores, engine, humanWin) => this.onFinalResult(scores, engine, humanWin),
       // false = human at seat 0, true = AI plays for them (for testing)
-      emit: (ev, payload) => this.send(ev, payload),
+      emit: (ev, payload, full) => this.send(ev, payload, full),
       onFinish: (scores) => {
         this.matchOver = true;
         this.onFinish(scores.slice(), eng);
@@ -295,7 +312,7 @@ _MJ.shop = shop;
 _MJ.oneRound = oneRound;
 _MJ.npc = npc;
 // Used by web-host.js when the page runs without the Node service.
-_MJ.host = { createProfileHost, createDefaultProfile, normalizeProfile };
+_MJ.host = { createProfileHost, createDefaultProfile, normalizeProfile, createPaipuStore };
 _MJ.riichi = {
   RiichiSession,
   GameEngine,

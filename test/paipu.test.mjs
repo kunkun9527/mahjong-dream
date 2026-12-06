@@ -1,0 +1,218 @@
+// Game records (paipu): a finished match is stored with every tile face shown and served to the client's record list
+// (20801), replay (20901) and favourites (20803/20805); records travel with exported saves.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPaipuStore, normalizePaipuEntry } from '../mockjs/paipu.mjs';
+import { createDefaultProfile } from '../mockjs/profile.mjs';
+import { createProfileHost } from '../mockjs/profile_host.mjs';
+import { loadPaipu, removePaipuEntry, savePaipuEntry } from '../local/profile.mjs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+globalThis.__mj = {};
+await import('../mock/proto.js');
+await import('../mock/data.js');
+await import('../mock/userdata.js');
+await import('../mockjs/browser_entry.mjs');
+await import('../mock/server.js');
+
+const P = globalThis.__mj.proto;
+const R = globalThis.__mj.riichi;
+const mock = globalThis.__mj.server;
+mock.quiet(true);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function rpc(session, mid, seq, payload) {
+  return mock.dispatch(session, P.W().v(2, mid).v(11, seq).s(3, payload).bytes()).map((bytes) => P.dict(bytes));
+}
+
+const users = [{ seat: 0, uid: 1, name: 'me', rank: 1, score: 30000 }];
+const entry = (id, extra = {}) => ({ id, paipuId: `p${id}`, summary: { roomType: 7, users }, record: new Uint8Array([1, 2, 3]), ...extra });
+
+test('store: newest first, pages by lastSummaryID, filters by tab and time', () => {
+  const store = createPaipuStore();
+  for (let i = 1; i <= 25; i++) {
+    store.add({ now: i * 1000, record: new Uint8Array([i]), summary: { roomType: i % 2 ? 7 : 8, users } });
+  }
+  const first = store.list({});
+  assert.equal(first.length, 20);
+  assert.equal(first[0].id, 25_000);
+  const next = store.list({ lastSummaryID: first.at(-1).id });
+  assert.deepEqual(next.map((e) => e.id), [5000, 4000, 3000, 2000, 1000]);
+  assert.equal(store.list({ lastSummaryID: 1000 }).length, 0);
+  assert.ok(store.list({ condition: 8 }).every((e) => e.summary.roomType === 8));
+  assert.deepEqual(store.list({ timeStart: 3, timeEnd: 4 }).map((e) => e.time), [4, 3]);
+  // Two matches ending in the same millisecond still get distinct, increasing ids.
+  const a = store.add({ now: 1, record: new Uint8Array([1]), summary: { users } });
+  const b = store.add({ now: 1, record: new Uint8Array([1]), summary: { users } });
+  assert.ok(b.id > a.id && a.id > 25_000);
+});
+
+test('store: keeps the newest uncollected records up to the limit; collected ones are never trimmed', () => {
+  const saved = [];
+  const removed = [];
+  const store = createPaipuStore({ limit: 3, save: (e) => saved.push(e.id), remove: (id) => removed.push(id) });
+  for (let i = 1; i <= 3; i++) store.add({ now: i, record: new Uint8Array([i]), summary: { users } });
+  assert.equal(store.collect(1, true, 'best').collectName, 'best');
+  for (let i = 4; i <= 6; i++) store.add({ now: i, record: new Uint8Array([i]), summary: { users } });
+  assert.deepEqual(store.list({}).map((e) => e.id), [6, 5, 4, 1]);
+  assert.deepEqual(removed, [2, 3]);
+  assert.deepEqual(store.list({ condition: -2 }).map((e) => e.id), [1]);
+  // Un-collecting puts it back under the limit, so the oldest uncollected one goes.
+  store.collect(1, false);
+  assert.deepEqual(store.list({}).map((e) => e.id), [6, 5, 4]);
+  assert.deepEqual(removed, [2, 3, 1]);
+  assert.equal(store.collect(99, true), null);
+  assert.ok(saved.includes(6));
+});
+
+test('store: export/import round trip; invalid entries are dropped; persistence errors do not throw', () => {
+  const logs = [];
+  const store = createPaipuStore({ entries: [entry(2), entry(1, { collected: true })], save: () => { throw new Error('disk full'); }, log: (m) => logs.push(m) });
+  const exported = JSON.parse(JSON.stringify(store.exportAll()));
+  assert.equal(typeof exported[0].record, 'string');
+  const removed = [];
+  const other = createPaipuStore({ entries: [entry(3)], remove: (id) => removed.push(id) });
+  other.replaceAll([...exported, { id: 'x' }, { ...entry(4), record: '' }, null]);
+  assert.deepEqual(other.list({}).map((e) => [e.id, e.collected]), [[2, false], [1, true]]);
+  assert.deepEqual([...other.get('p2').record], [1, 2, 3]);
+  assert.deepEqual(removed, [3]);
+  assert.equal(normalizePaipuEntry({ ...entry(5), summary: {} }), null);
+  store.add({ now: 10, record: new Uint8Array([1]), summary: { users } });
+  assert.match(logs.join('\n'), /disk full/);
+});
+
+test('local service: one file per record under userdata/paipu, read back into a store', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mj-paipu-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  assert.deepEqual(await loadPaipu(directory), []);
+  const store = createPaipuStore({ entries: [entry(1), entry(2, { collected: true, collectName: '役满' })] });
+  for (const item of store.list({})) await savePaipuEntry(directory, item);
+  await fs.writeFile(path.join(directory, 'paipu', '3.json'), '{broken');
+  await removePaipuEntry(directory, 1);
+  const back = createPaipuStore({ entries: await loadPaipu(directory) });
+  assert.deepEqual(back.list({}).map((e) => [e.id, e.collectName, [...e.record]]), [[2, '役满', [1, 2, 3]]]);
+});
+
+test('profile host: export carries the records, import replaces them only when present, reset clears them', async () => {
+  const paipu = createPaipuStore({ entries: [entry(1)] });
+  const host = createProfileHost(mock, createDefaultProfile(), { persist: () => {}, paipu });
+  host.load();
+  const saved = await host.handle({ action: 'export' });
+  assert.equal(saved.paipu.length, 1);
+  paipu.replaceAll([entry(2)]);
+  await host.handle({ action: 'import', profile: { ...saved, paipu: undefined } });
+  assert.deepEqual(paipu.list({}).map((e) => e.id), [2]);
+  await host.handle({ action: 'import', profile: saved });
+  assert.deepEqual(paipu.list({}).map((e) => e.id), [1]);
+  await host.handle({ action: 'reset' });
+  assert.equal(paipu.size, 0);
+});
+
+test('the record shows every hand and draw while the live client only sees its own tiles', async (t) => {
+  const live = [];
+  const session = new R.RiichiSession({
+    players: 4, speed: 0, seed: 3, startDealer: 1,
+    onFrame: (ev, bytes) => live.push([ev, bytes]),
+  });
+  t.after(() => session.stop());
+  session.ensureEngine();
+  while (!live.some(([ev]) => ev === R.RiichiMsg.ENtfToPrepare)) await wait(5);
+  session.handleClient(R.RiichiMsg.EReqPrepare, new Uint8Array());
+  const robotDraw = ([ev, bytes]) => ev === R.RiichiMsg.ENtfSendCard && R.decodeMsg('NtfSendCard', bytes).seat !== 0;
+  const end = Date.now() + 10_000;
+  while (!session.paipuHands.flat().some(robotDraw)) {
+    if (Date.now() > end) throw new Error('timed out waiting for a robot draw');
+    await wait(10);
+  }
+  const decode = (frames, ev) => frames.filter((f) => f[0] === ev).map((f) => R.decodeMsg(R.MSG_NAME[ev], f[1]));
+  const recorded = session.paipuHands.flat();
+  const [start] = decode(recorded, R.RiichiMsg.ENtfGameStart);
+  for (const u of start.userInfos) assert.ok(u.handCards.length >= 13, `seat ${u.seat} hand is recorded`);
+  const [liveStart] = decode(live, R.RiichiMsg.ENtfGameStart);
+  assert.ok(liveStart.userInfos.filter((u) => u.seat !== 0).every((u) => !u.handCards.length));
+  const draw = (m) => m.userInfos.find((u) => u.seat === m.seat).card;
+  const robotRecorded = decode(recorded, R.RiichiMsg.ENtfSendCard).filter((m) => m.seat !== 0);
+  const robotLive = decode(live, R.RiichiMsg.ENtfSendCard).filter((m) => m.seat !== 0);
+  assert.ok(robotRecorded.length && robotRecorded.every((m) => draw(m) > 0));
+  assert.ok(robotLive.length && robotLive.every((m) => !draw(m)));
+});
+
+for (const [label, gameType] of [['4-player', 4001], ['3-player', 4002]]) {
+  test(`a finished ${label} match shows up in the record list and replays with every hand visible`, async (t) => {
+    const old = { ...mock.config };
+    Object.assign(mock.config, { seed: 11, matchDelay: 0, engineStartDelay: 0, speed: 0, autoHuman: true });
+    const session = mock.createSession();
+    const store = createPaipuStore();
+    session.paipu = store;
+    const frames = [];
+    session.resume({ readyState: 1, _deliver(bytes) { frames.push(P.dict(bytes)); } });
+    t.after(() => {
+      session.destroy();
+      for (const key of ['seed', 'matchDelay', 'engineStartDelay', 'speed', 'autoHuman']) mock.config[key] = old[key];
+    });
+
+    rpc(session, 20403, 3, P.W().s(1, P.W().v(1, gameType).v(3, 7).v(4, 1).v(6, 1).bytes()).bytes());
+    const end = Date.now() + 60_000;
+    while (!store.size) {
+      if (Date.now() > end) throw new Error('timed out waiting for the match to end');
+      await wait(10);
+    }
+    const players = gameType === 4002 ? 3 : 4;
+
+    // 20801: one summary row with every player, ranks 1..n.
+    const list = rpc(session, 20801, 4, P.W().v(5, -1).bytes());
+    assert.equal(list[0][2], 20802);
+    const summaries = P.parse(list[0][3]).filter(([f]) => f === 2).map(([, , b]) => b);
+    assert.equal(summaries.length, 1);
+    const rows = summaries.map((b) => P.dict(b));
+    const userRows = P.parse(summaries[0]).filter(([f]) => f === 4).map(([, , kv]) => P.dict(P.dict(kv)[2]));
+    assert.equal(userRows.length, players);
+    assert.deepEqual(userRows.map((u) => u[3]).sort(), Array.from({ length: players }, (_, i) => i + 1));
+    const paipuId = P.fromUtf8(rows[0][8]);
+    assert.equal(paipuId, store.list({})[0].paipuId);
+
+    // 20901: the record has one OneGameRecord per hand; every step's payload sits in field stepType - 1000.
+    const reply = rpc(session, 20901, 5, P.W().s(1, paipuId).bytes());
+    assert.equal(reply[0][2], 20902);
+    const response = P.dict(reply[0][3]);
+    assert.ok(!response[1], 'result is success');
+    const hands = P.parse(response[3]).filter(([f]) => f === 7).map(([, , b]) => b);
+    assert.ok(hands.length >= 1);
+    let draws = 0;
+    for (const hand of hands) {
+      const steps = P.parse(hand).filter(([f]) => f === 1).map(([, , b]) => P.dict(b));
+      assert.ok(steps.length > 0);
+      let started = false;
+      for (const step of steps) {
+        const type = step[101];
+        assert.ok(step[102] > 0, 'step time');
+        const msg = R.decodeMsg(R.MSG_NAME[type], step[type - 1000] || new Uint8Array());
+        if (type === R.RiichiMsg.ENtfGameStart) {
+          started = true;
+          assert.equal(msg.userInfos.length, players);
+          for (const u of msg.userInfos) assert.ok(u.handCards.length >= 13, `seat ${u.seat} hand is recorded`);
+        }
+        if (type === R.RiichiMsg.ENtfSendCard) {
+          draws += 1;
+          assert.ok(msg.userInfos.find((u) => u.seat === msg.seat).card > 0, `seat ${msg.seat} draw is recorded`);
+        }
+      }
+      assert.ok(started, 'each hand has its NtfGameStart');
+    }
+    assert.ok(draws > 0);
+
+    // Favourites: 20803 / 20805 by summary id.
+    const id = store.list({})[0].id;
+    assert.equal(P.dict(rpc(session, 20803, 6, P.W().v(1, id).s(2, 'nice').bytes())[0][3])[1] || 0, 0);
+    assert.deepEqual(store.list({ condition: -2 }).map((e) => e.collectName), ['nice']);
+    assert.equal(P.dict(rpc(session, 20805, 7, P.W().v(1, id).bytes())[0][3])[1] || 0, 0);
+    assert.equal(store.list({ condition: -2 }).length, 0);
+    assert.equal(P.dict(rpc(session, 20901, 8, P.W().s(1, 'missing').bytes())[0][3])[1], 1);
+    // A shared ID typed into the Other dialog carries the sharer's seat.
+    const shared = P.dict(rpc(session, 20901, 9, P.W().s(1, `${paipuId}@2`).bytes())[0][3]);
+    assert.ok(!shared[1] && shared[3] instanceof Uint8Array);
+    assert.equal(shared[4], 2);
+  });
+}

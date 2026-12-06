@@ -222,8 +222,8 @@ start-game.bat --players=3 --length=hanchan
 | 文件 | 职责 |
 | --- | --- |
 | `host-mode.js` | 静态文件内容为 `browser`；Node 服务动态返回 `node` |
-| `web-host.js` | 浏览器宿主：按序加载 `mock/proto.js`、`data.js`、`userdata.js`、`riichi.js`、`server.js`，用 `localStorage['mahjong-dream/profile']（改名前的旧键 `mahjong-dream-snapshot/profile` 首次读取时自动迁移）` 存档（批量 300 ms 写入，`pagehide` 时立即写，读不出的存档另存为 `.corrupt-<时间>` 键）；Node 宿主：把请求 POST 到 `/api/profile`。两者都暴露 `window.__mjHost = { mode, ready, request }` |
-| `mockjs/profile_host.mjs` | `createProfileHost(mock, profile, { persist, log })`：装载档案与一次性经济补给、给新会话挂回调、结算记账，以及修改器的 state/export/edit/resetStats/import/reset。修改先整体校验再应用；会话有牌桌、匹配计时或进行中的对局时拒绝写操作 |
+| `web-host.js` | 浏览器宿主：按序加载 `mock/proto.js`、`data.js`、`userdata.js`、`riichi.js`、`server.js`，用 `localStorage['mahjong-dream/profile']（改名前的旧键 `mahjong-dream-snapshot/profile` 首次读取时自动迁移）` 存档（批量 300 ms 写入，`pagehide` 时立即写，读不出的存档另存为 `.corrupt-<时间>` 键），牌谱另存 IndexedDB（库 `mahjong-dream`、仓 `paipu`，见 12.6）；Node 宿主：把请求 POST 到 `/api/profile`。两者都暴露 `window.__mjHost = { mode, ready, request }` |
+| `mockjs/profile_host.mjs` | `createProfileHost(mock, profile, { persist, log, paipu })`：装载档案与一次性经济补给、给新会话挂回调（含 `sess.paipu`）、结算记账，以及修改器的 state/export/edit/resetStats/import/reset；导出带牌谱，导入有 `paipu` 字段才替换，新账号清空。修改先整体校验再应用；会话有牌桌、匹配计时或进行中的对局时拒绝写操作 |
 | `modifier.js` | 右侧 ⚙ 浮窗：昵称、段位/PT、钱包道具（60001/60002/60007–60012）、重置战绩、导出/导入、新账号；写操作成功后重载页面让客户端重新拉取大厅数据 |
 
 Unity 在 window 上监听键盘并吞掉输入字符，`modifier.js` 在 Unity 启动前注册 window 捕获阶段监听，对 `#mj-mod` 内的按键 `stopImmediatePropagation`。普通页面输入框在 Unity 页面里打不进字，新增 DOM 输入控件需放进该面板或同样处理。
@@ -585,7 +585,7 @@ userdata/profile.json
 - 写入失败会清理临时文件并向上抛错；
 - 服务层以 Promise chain 串行保存，避免旧写入覆盖新状态。
 
-只有完成的整场比赛写入累计战绩；未结束比赛和单场牌谱不会偷偷进入档案。
+只有完成的整场比赛写入累计战绩；未结束比赛不会偷偷进入档案。完成比赛的牌谱单独存储，不在 `profile.json` 里（12.6）。
 
 ### 12.4 段位和奖励
 
@@ -608,6 +608,25 @@ userdata/profile.json
 - 同连接最近64条购物RPC重试可复用响应，避免重复扣费；更换连接清除缓存，跨连接不承诺订单幂等。
 - 库存/限购数据随 `lobbyData` 原子保存；普通请求沿用50ms合并保存，不能把响应成功视为断电前已同步写盘。真实WS回归验证四商店消费落盘并重启后不补满。
 - 不接入充值、抽卡或模组商店。`profile.coins`仍是单独的本地结算累计，不作为商店付款余额。
+
+### 12.6 牌谱（Log）
+
+大厅选房页的 **Log** 按钮打开原生牌谱界面。原协议（game_logic.proto，从 global-metadata 的 FileDescriptor 还原）：
+
+| 请求 → 应答 | 用途 | 处理 |
+| --- | --- | --- |
+| 20801 → 20802 | 列表：`lastSummaryID` 翻页（每页 20）、`timeStart/timeEnd`（秒）、`condition`（-1 全部、-2 收藏、其他为 roomType） | `PaiPuSummaryData`：名次按分数＋起庄座次，`showTime`、收藏名、`paiPuID`、roomType |
+| 20901 → 20902 | 回放：`paiPuID`，Share 复制的 `<ID>@<座位>` 也接受 | `record`＝`GameRecord`，`@座位` 回填 `shareUserSeat`（回放从该座位视角开始），找不到回 `result=1` |
+| 20803 / 20805 | 收藏（带名字）/ 取消收藏，按 summaryID | 结果码 0/1 |
+
+`GameRecord.ones` 每小局一个 `OneGameRecord`，每步 `OneGameRecordStep` 把 riichi `Ntf*` 放在字段号 `msgType - 1000`，另带 101 `stepType`（= msgType）和 102 时间（毫秒）。客户端 `MGWatchGameManager` 按 stepType 分派。
+
+- **全员明牌**：引擎对 `NtfGameStart`、`NtfSendCard` 的 `emit` 传第三个参数（所有手牌/摸牌明示），`RiichiSession.send` 用它编码进 `paipuHands`；客户端仍只收到遮盖版。回放界面的 Show Hands 等开关由原客户端自己处理。
+- **保存**：`mock/server.js` 的 `savePaipu` 在整场结束（`onFinish`）时组装 `GameRecord`，交给 `mockjs/paipu.mjs` 的同步内存 store；出错只记日志，不影响结算。
+- **数量**：未收藏的保留最近 100 场，收藏的不裁剪；取消收藏后按同一上限裁剪。四麻东风约 30 KB，四麻半庄约 77 KB，三麻半庄约 41 KB。
+- **持久化**：store 通过 `save/remove` 回调落盘。浏览器宿主每条一行 IndexedDB；IndexedDB 不可用时只留在本页内存。Node 宿主为 `userdata/paipu/<id>.json`（record 为 base64，原子写入，同一记录的写/删排队），读不出的文件跳过。
+- **导出/导入**：存档修改器导出的 JSON 带 `paipu` 数组（record 为 base64），所以 `MAX_API_BODY` 提到 64 MB；导入时文件没有 `paipu` 字段就保留现有牌谱。Reset Match Records 不动牌谱，New Account 清空。
+- 回归：`test/paipu.test.mjs`。
 
 ## 13. 随机性与复现
 
@@ -839,7 +858,7 @@ MJ_DEBUG=1 MJ_PORT=8765 MJ_USERDATA_DIR=.tmp-profile npm start
 - 静态服务可以读取项目根目录内任意已知文件路径，不是面向不可信网络的通用文件服务器；
 - 单进程、单档案、单活动页面；
 - 跨进程恢复依赖引擎确定性；升级引擎/AI 后旧半局可能在重演中分叉（记录日志后从当前局面继续）；
-- 没有完整牌谱持久化；立直重连快照由重演或实时产生的本手帧构造；
+- 立直重连快照由重演或实时产生的本手帧构造（牌谱只在整场结束后生成，不用于恢复）；
 - 原 Unity 二进制不可维护，UI 逻辑只能通过兼容层和协议适配；
 - 原协议并未全部还原，当前实现以实际本地流程所需消息为范围；
 - AI 尚未达到完整策略搜索水平；

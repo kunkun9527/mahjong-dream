@@ -357,7 +357,7 @@ var GameEngine = class {
     // Every hand (including renchan): dealer's opening decision has 8 base seconds.
     // Keep the normal per-decision default at 5; the bridge/reload read this window's base.
     this.expectDraw(this.dealerSeat, true, dealerActions, [], this.baseTime + 3);
-    this.emit(RiichiMsg.ENtfGameStart, {
+    const gameStart = {
       changWind: this.roundWind - 1,
       juNum: this.juNum + 1,
       // The real client is 1-based (East = 1); internally it stays 0-based
@@ -389,6 +389,10 @@ var GameEngine = class {
       duiCardsStrSaltEncode: "",
       ServerRedundantTimeOut: 0,
       FirstGameStartRedundantTimeOut: 0
+    };
+    this.emit(RiichiMsg.ENtfGameStart, gameStart, {
+      ...gameStart,
+      userInfos: gameStart.userInfos.map((u) => ({ ...u, handCards: players[u.seat].hand.slice() }))
     });
     await this._d(this.T.step);
     await this.awaitTurn(this.dealerSeat, true, true);
@@ -559,19 +563,21 @@ var GameEngine = class {
     if (!this._expectedDraw && this._bufferedDraw == null) this.expectDraw(seat, drew, can, cantPlays);
     if (drew && !skipNotify) {
       const newBao = this.takeDoraAnnouncement();
-      this.emit(RiichiMsg.ENtfSendCard, {
+      const userInfos = this.players.map((q) => ({
+        seat: q.seat,
+        card: q.seat === seat && (q.isHuman || this.autoHuman) ? p.drawnTile : 0,
+        tingInfos: q.seat === seat ? this.buildTingInfos(p) : q.isHuman ? this.buildTingInfos(q) : [],
+        canPlayActions: q.seat === seat ? can : [],
+        leftTimer: q.isHuman ? this.humanTime().leftTimer : 0,
+        isZhenTing: this.isFuriten(q),
+        xunNum: this.xunNum,
+        zhenTingTypes: this.furitenTypes(q)
+      }));
+      // Third argument: the same frame with every tile face shown, for the game record (paipu).
+      this.emit(RiichiMsg.ENtfSendCard, { seat, baoPreCard: newBao, userInfos }, {
         seat,
         baoPreCard: newBao,
-        userInfos: this.players.map((q) => ({
-          seat: q.seat,
-          card: q.seat === seat && (q.isHuman || this.autoHuman) ? p.drawnTile : 0,
-          tingInfos: q.seat === seat ? this.buildTingInfos(p) : q.isHuman ? this.buildTingInfos(q) : [],
-          canPlayActions: q.seat === seat ? can : [],
-          leftTimer: q.isHuman ? this.humanTime().leftTimer : 0,
-          isZhenTing: this.isFuriten(q),
-          xunNum: this.xunNum,
-          zhenTingTypes: this.furitenTypes(q)
-        }))
+        userInfos: userInfos.map((u) => u.seat === seat ? { ...u, card: p.drawnTile } : u)
       });
       await this._d(this.T.think);
     }

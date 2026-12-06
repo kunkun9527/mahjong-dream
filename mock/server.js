@@ -767,6 +767,131 @@
     };
   });
 
+  // ------------------------------------------- Game records (paipu, game_logic.proto)
+  // A finished match is kept as game_logic.GameRecord bytes plus the data of its PaiPuSummaryData row in sess.paipu
+  // (mockjs/paipu.mjs, persisted by the host). GameRecord.ones holds one OneGameRecord per hand; each step carries one
+  // riichi Ntf* in the field numbered msgType - 1000, plus 101 stepType (= msgType) and 102 time (ms). The client's
+  // replay (MGWatchGameManager) dispatches on stepType and has its own show-hands/waits/names toggles, so the record
+  // shows every tile face.
+
+  /** Signed value of a decoded varint (negative int32/int64 arrive as 64-bit two's complement). */
+  function signed(value) {
+    if (typeof value === 'bigint') return Number(BigInt.asIntN(64, value));
+    return Number(value) || 0;
+  }
+
+  function encPaipuSummary(entry) {
+    var s = entry.summary;
+    var w = P.W().v(1, entry.id).v(2, s.gameType).v(3, s.subType);
+    s.users.forEach(function (u) {
+      var user = P.W().v(1, u.uid).s(2, u.name || '').v(3, u.rank).v(4, u.score);
+      if (u.isRobot) user.v(5, 1);
+      if (u.warrior) user.v(6, u.warrior);
+      if (u.skin) user.v(7, u.skin);
+      // map<int32, PaiPuSummaryUserData> userDatas, keyed by seat
+      w.s(4, P.W().v(1, u.seat).s(2, user.bytes()).bytes());
+    });
+    w.v(5, entry.time);
+    if (entry.collected) w.v(6, 1);
+    if (entry.collectName) w.s(7, entry.collectName);
+    return w.s(8, entry.paipuId)
+      .v(10, s.roomType)
+      .s(12, s.gameId || '')
+      .v(14, s.roomId || 0)
+      .bytes();
+  }
+
+  /** Called when a match ends: store its record. Never throws (a broken record must not break the settlement). */
+  function savePaipu(sess, scores, engine) {
+    var store = sess.paipu, riichi = sess.riichi, t = sess.table;
+    if (!store || !riichi || !t || !riichi.paipuHands || !riichi.paipuHands.length) return;
+    try {
+      var hands = riichi.paipuHands;
+      var startMs = hands[0][0] ? hands[0][0][2] : nowMs();
+      var now = Date.now();
+      var players = t.sanma ? 3 : 4;
+      var startDealer = engine && engine.startDealer || 0;
+      var order = scores.map(function (score, seat) { return { score: score, seat: seat }; })
+        .sort(function (a, b) {
+          return b.score - a.score
+            || (a.seat - startDealer + players) % players - (b.seat - startDealer + players) % players;
+        });
+      var users = [];
+      for (var seat = 0; seat < players; seat++) {
+        var p = seat === 0 ? t.self : t.robots[seat - 1];
+        if (!p) continue;
+        users.push({
+          seat: seat, uid: p.uid, name: p.nick, isRobot: seat !== 0, warrior: p.warrior, skin: p.skin,
+          score: scores[seat] || 0,
+          rank: order.findIndex(function (o) { return o.seat === seat; }) + 1
+        });
+      }
+      var record = P.W().s(1, t.logId).s(2, t.gameId).s(3, t.logId)
+        .v(4, Math.floor(startMs / 1000)).v(5, Math.floor(now / 1000))
+        .s(6, encTableInfo(sess, true));
+      hands.forEach(function (hand) {
+        var one = P.W();
+        hand.forEach(function (step) {
+          one.s(1, P.W().s(step[0] - 1000, step[1]).v(101, step[0]).v(102, step[2]).bytes());
+        });
+        record.s(7, one.bytes());
+      });
+      var entry = store.add({
+        now: now,
+        paipuId: t.gameId + now.toString(36),
+        record: record.bytes(),
+        summary: {
+          gameType: t.sanma ? GAME_TYPE.SANMA : GAME_TYPE.YONMA,
+          subType: t.oneRound ? 3 : t.matchLength === 'hanchan' ? 1 : 0,
+          roomType: t.roomType || 7,
+          roomId: t.roomId || 1,
+          gameId: t.gameId,
+          users: users
+        }
+      });
+      stampLog('[paipu] saved ' + entry.paipuId + ' hands=' + hands.length + ' bytes=' + entry.record.length);
+    } catch (e) {
+      stampLog('[paipu] could not save the game record: ' + (e && e.stack || e));
+    }
+  }
+
+  /** 20801 GetPaiPuSummaryListRequest{1 lastSummaryID, 2 searchType, 3 timeStart, 4 timeEnd, 5 condition} -> 20802 */
+  HANDLERS[20801] = function (sess, payload) {
+    var d = P.dict(payload);
+    var query = {
+      lastSummaryID: signed(d[1]), timeStart: signed(d[3]), timeEnd: signed(d[4]),
+      condition: d[5] == null ? -1 : signed(d[5])
+    };
+    var entries = sess.paipu ? sess.paipu.list(query) : [];
+    log('  [paipu] list %s searchType=%s -> %d', JSON.stringify(query), signed(d[2]), entries.length);
+    var w = P.W();
+    entries.forEach(function (entry) { w.s(2, encPaipuSummary(entry)); });
+    return [[20802, w.bytes(), 1, null]];
+  };
+
+  /** 20901 GetPaiPuDataRequest{1 paiPuID} -> 20902 GetPaiPuDataResponse{1 result, 3 record, 4 shareUserSeat, 5 isCollected}
+   *  The Share dialog copies "<paiPuID>@<seat>" and the Other dialog sends what was typed, so the seat suffix is split off. */
+  HANDLERS[20901] = function (sess, payload) {
+    var id = P.get(payload, 1);
+    var match = id instanceof Uint8Array ? /^\s*([^@\s]+)(?:@(\d+))?\s*$/.exec(P.fromUtf8(id)) : null;
+    var entry = sess.paipu && match ? sess.paipu.get(match[1]) : null;
+    if (!entry) return [[20902, P.W().v(1, 1).bytes(), 1, null]];
+    var w = P.W().s(3, entry.record);
+    if (match[2]) w.v(4, Number(match[2]));
+    if (entry.collected) w.v(5, 1);
+    return [[20902, w.bytes(), 1, null]];
+  };
+
+  /** 20803 CollectPaiPuSummaryRequest{1 summaryID, 2 collectName, 3 paiPuID} / 20805 Cancel{1 summaryID, 2 paiPuID} */
+  function collectPaipu(sess, payload, collected) {
+    var d = P.dict(payload);
+    var name = collected && d[2] instanceof Uint8Array ? P.fromUtf8(d[2]) : '';
+    var entry = sess.paipu ? sess.paipu.collect(signed(d[1]), collected, name) : null;
+    return [[collected ? 20804 : 20806, P.W().v(1, entry ? 0 : 1).bytes(), 1, null]];
+  }
+  HANDLERS[20803] = function (sess, payload) { return collectPaipu(sess, payload, true); };
+  HANDLERS[20805] = function (sess, payload) { return collectPaipu(sess, payload, false); };
+
   // ------------------------------------------- Riichi match channel (20018)
   // The payload of 20018 (kGameServerLogicData) is KRiichiMsg (riichi.proto):
   //   f1   = msgType (RiichiMsg enum)
@@ -868,6 +993,7 @@
         return null;
       },
       onFinish: function (scores, engine) {
+        savePaipu(sess, scores, engine);
         clearMatchRecord(sess);
         if (typeof sess.onMatchFinish === 'function') sess.onMatchFinish(scores, engine);
       },
