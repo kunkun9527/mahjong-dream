@@ -8,6 +8,8 @@
 >
 > 2026-10-24：Kana/Toyone（NPC09）与 Toki/Sumire（NPC06）和牌时役种一次全部弹出，原因是它们的结算序列 `NPCxx_000` 丢了游戏自带静音片段 `Empty` 的引用；同一构建脚本派生了 4 个语音序列包补上。另外查明役名语音要和牌者好感度达到 Lv5（`MjWTbWarriorAudio`），而 NPC 原先发的是好感度 0，所以 NPC 和牌只播静音片段；现在 `mockjs/npc_roster.mjs` 让 NPC 也按满好感 6 发送，NPC 和牌会念役名（ADR 0011）。有界面 Edge 实测强制 Kana 自摸：原状 5 条役种同帧出现；只修序列时每条播一次 `Empty`、逐条亮出；NPC 好感 6 时每条播对应役名语音。未单独实测 NPC06。
 >
+> 2026-12-06：线上一局在明/加杠后报 `RuntimeError: null function`（栈：`SendCardEndProcess → UILefttopPanelCom.OnTryUpdateUIBaoCardInfo → UIMahjongItemCom.set_CardId`）。反编译确认原客户端在杠者打牌时会重显最后一张已存指示牌，而引擎在下家摸牌时才下发杠宝，于是每次明/加杠多占一格，第 6 格越界。现改为杠宝随杠者岭上摸牌的 `NtfSendCard.baoPreCard` 下发（规则上仍在弃牌后计入），重连快照 `openBaoPreCards` 含已下发的杠宝，连杠/杠后拔北时快照的 `pre*` 跳过前一杠，避免重连后重复显示（架构 10.0.1）。新增 `test/kan-dora-wire.test.mjs`（下发时机 6 例旧引擎全失败；连杠重连 4 例旧折叠全失败；新代码 10/10 通过），全量 **538/538**。**未在真实客户端复现或复测**。
+>
 > `b598cc0` 保留刷新前当前决策已用时间，修复同连接再开局及恢复完成时切后台的起表问题，让子路径也加载派生结算/语音清单（ADR 0009、0011），并防止旧标签页覆盖其他页面已更新的存档。已推送 `main`，Cloudflare Pages 自动部署成功；复查结论见第 5 节。
 >
 > **产品范围（2026-10-18 起）：只做单机立直麻将（四麻/三麻）。** 四川麻将后端已删除（最后完整版本见提交 `a469df1`），四川、斗地主、掼蛋及好友/抽卡/邮件等外围入口一律返回原生“This feature is unavailable in offline mode”提示。

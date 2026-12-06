@@ -406,6 +406,12 @@ sequenceDiagram
 
 客户端右侧的听牌提示（听哪几张、剩几枚）由 `UserInfo.tingInfos` 驱动，而且**每收到一份 userInfos 就整块替换**：`NtfSendCard`（自己摸牌）、`NtfPlayCard`（任何人打牌）、`NtfQiangCard` / `NtfQiangCardEnd` 都要带上本人那一份。14 张手牌时给「打哪张 → 听哪些张」，13 张手牌（刚打完、或等其他人行动）给出已经成立的听牌、`play` 写刚打出的那张；非本人座位一律空。`tingInfos.play` / `ting` 用牌种编码（copy 位固定 0，如 3s=380、1p=210），其他字段仍用带副露位的实体 ID。少给一份就会被客户端当成「没有听牌」而收起面板，表现为听牌/立直后提示时有时无。
 
+### 10.0.1 杠宝下发时机（左上宝牌指示牌）
+
+规则时机与协议时机不同：明杠/加杠的杠宝按规则在弃牌（或下一杠前）才生效（`doraIndicators` / `_deferredKanDora`），但新指示牌必须放在**杠者岭上摸牌的 `NtfSendCard.baoPreCard`** 里下发；暗杠的杠宝同样随岭上摸牌下发并立即显示。依据是反编译原客户端：`MGSendCardState.ProcessMsg` 收到非零 `baoPreCard` 先存入数据层；摸牌者上一手是加杠（action 5）或刚大明杠时暂不显示，等该玩家下一条 `NtfPlayCard` 由 `PlayCardEndProcess` 补显“最后一张已存指示牌”。`UILefttopPanelCom.OnTryUpdateUIBaoCardInfo` 往固定 5 格追加、无越界检查。若改在下家摸牌时下发，杠者打牌时会重复显示上一张指示牌，每次明/加杠多占一格；累计超过 5 格即 WASM 崩溃（`RuntimeError: null function`，栈顶 `Image.set_sprite` ← `UIMahjongItemCom.set_CardId`）。实现见 `engine.mjs` 的 `takeDoraAnnouncement()`，回归见 `test/kan-dora-wire.test.mjs`。
+
+重连快照（`riichi_reload.mjs`）：`openBaoPreCards` 列出全部已下发的指示牌（含已随岭上摸牌下发、尚未计入规则的杠宝），客户端重连后已全部显示；因此 `pre*` 不能指向“同一玩家打牌前还要补显”的明/加杠。连杠或杠后拔北时，折叠跳过前一杠，`pre*` 保持杠前那一手，否则重连后打牌会把同一张杠宝再显示一次。
+
 ### 10.1 状态
 
 比赛级状态：

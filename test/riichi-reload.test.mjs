@@ -26,7 +26,11 @@ function humanAnswer(engine) {
 function checkScene(scene, engine, frames) {
   decodeMsg('Offline2OnlineGameScene', encodeMsg('Offline2OnlineGameScene', scene));
   assert.equal(scene.remainDuiCardNum, engine.remain);
-  assert.deepEqual(scene.openBaoPreCards, engine.doraIndicators);
+  // An open/added kan's dora is sent with the rinshan draw before it counts for the rules (discard), so a snapshot taken
+  // in between must already show it: Reload restores pre* from the scene, so the later discard will not show it.
+  const announced = Array.from({ length: engine._announcedDora }, (_, i) => i ? engine.kanDoraIndicator(i) : engine.doraIndicators[0]);
+  assert.deepEqual(scene.openBaoPreCards, announced);
+  assert.deepEqual(announced.slice(0, engine.doraIndicators.length), engine.doraIndicators);
   assert.equal(scene.gameID, decodeMsg('NtfGameStart', frames.find(([ev]) => ev === RiichiMsg.ENtfGameStart)[1]).gameID);
   for (const user of scene.offline2OnlineUserInfos) {
     const p = engine.players[user.seat];

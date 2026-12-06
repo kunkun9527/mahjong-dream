@@ -45,7 +45,16 @@ export function foldRiichiFrames(frames, mySeat) {
       continue;
     }
     if (!state) continue;
-    const step = (next) => { state.pre = state.cur; state.cur = next; };
+    // After an added kan, or an open kan's claim, the client re-shows the last stored dora at that player's next NtfPlayCard
+    // (kan dora rides on the rinshan draw, see engine.takeDoraAnnouncement). The snapshot already lists every announced
+    // dora in openBaoPreCards, so pre must not point at such a kan when the same player plays again before discarding
+    // (kan after kan, North after kan); otherwise the restored client shows that dora twice.
+    const reshowsDora = (play, seat) => play.seat === seat
+      && (play.action === PlayAction.PengGang || play.qiang.some((q) => q.seat === seat && q.action === PlayAction.MingGang));
+    const step = (next) => {
+      if (DISCARDS.has(next.action) || !reshowsDora(state.cur, next.seat)) state.pre = state.cur;
+      state.cur = next;
+    };
     if (ev === RiichiMsg.ENtfSendCard) {
       const player = state.players[msg.seat];
       const card = msg.userInfos.find((info) => info.seat === msg.seat)?.card ?? 0;

@@ -297,7 +297,7 @@ var GameEngine = class {
     const baoBase = this.sanma ? 8 : 4;
     this.doraIndicators = [dead[baoBase]];
     this.uraIndicators = [dead[baoBase + 1]];
-    this._pendingBaoPreCard = 0;
+    this._announcedDora = 1;
     this._deferredKanDora = 0;
     this.wall = wall;
     this.remain = wall.length;
@@ -558,8 +558,7 @@ var GameEngine = class {
     this._nextCantPlays = null;
     if (!this._expectedDraw && this._bufferedDraw == null) this.expectDraw(seat, drew, can, cantPlays);
     if (drew && !skipNotify) {
-      const newBao = this._pendingBaoPreCard || 0;
-      this._pendingBaoPreCard = 0;
+      const newBao = this.takeDoraAnnouncement();
       this.emit(RiichiMsg.ENtfSendCard, {
         seat,
         baoPreCard: newBao,
@@ -1295,15 +1294,30 @@ var GameEngine = class {
   }
   revealKanDora() {
     const i = this.doraIndicators.length;
-    const baoBase = this.sanma ? 8 : 4;
-    // 3-player and 4-player dora indicators are all 5 (initial + 4 kan dora), same layout, differing only in starting offset (3-player 8 / 4-player 4)
-    const maxI = 4;
-    if (i >= 1 && i <= maxI && this.deadWall[baoBase + 2 * i] != null) {
-      const ind = this.deadWall[baoBase + 2 * i];
+    const ind = this.kanDoraIndicator(i);
+    if (ind != null) {
       this.doraIndicators.push(ind);
-      this.uraIndicators.push(this.deadWall[baoBase + 1 + 2 * i]);
-      this._pendingBaoPreCard = ind;
+      this.uraIndicators.push(this.deadWall[(this.sanma ? 8 : 4) + 1 + 2 * i]);
     }
+  }
+  /** Dora indicator i (1..4 are kan dora). 3-player and 4-player both have 5, same layout, starting at dead[8] / dead[4]. */
+  kanDoraIndicator(i) {
+    const ind = i >= 1 && i <= 4 ? this.deadWall?.[(this.sanma ? 8 : 4) + 2 * i] : null;
+    return ind ?? null;
+  }
+  /** baoPreCard for the next NtfSendCard. Wire timing differs from the rule timing: the original client expects an open/added
+   *  kan's dora on the kan player's rinshan draw, stores it, and only shows it at that player's next NtfPlayCard
+   *  (MGSendCardState defers it, PlayCardEndProcess re-dispatches the last stored indicator). Sending it on the next
+   *  player's draw instead makes the client re-show the previous indicator at the discard; the duplicates overrun the
+   *  5 left-top dora slots and crash the WASM ("null function" in Image.set_sprite). Rule-wise the dora still counts
+   *  only after the discard (doraIndicators / _deferredKanDora). */
+  takeDoraAnnouncement() {
+    const sent = this._announcedDora ?? 1;
+    if (sent >= (this.doraIndicators?.length ?? 0) + (this._deferredKanDora || 0)) return 0;
+    const ind = this.kanDoraIndicator(sent);
+    if (ind == null) return 0;
+    this._announcedDora = sent + 1;
+    return ind;
   }
   takeTiles(p, card, n) {
     return this.takeTilesByKind(p, kindOf2(card), n);
