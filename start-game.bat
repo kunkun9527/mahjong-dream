@@ -14,7 +14,10 @@ if %NODE_MAJOR% LSS 22 (
   pause
   exit /b 1
 )
-if not exist "node_modules\ws\package.json" (
+set "NEED_INSTALL="
+if not exist "node_modules\ws\package.json" set "NEED_INSTALL=1"
+if not exist "node_modules\@noble\hashes\package.json" set "NEED_INSTALL=1"
+if defined NEED_INSTALL (
   echo Installing local dependencies...
   call npm install
   if errorlevel 1 (

@@ -4,6 +4,20 @@ import { normalizeAiLevel, resolveStyle, chooseDiscardByPolicy, shouldFoldHand, 
 import { kindOf, concealedStr, realMelds, furoGroupStr, furoStr, handStr, calcWin, handShanten, handWaits, chooseDiscard, pickIdFromHand, discardSecondaryScore } from './ai.mjs';
 import { Result, RiichiMsg, PlayAction, ManType, YiType, LiuJuType } from './proto_enum.mjs';
 import { mapYaku, manTypeFromResult } from './yaku_map.mjs';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+
+const SALT_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/**
+ * 32-char salt derived from `entropy` without touching the game rng. Seeded games pass seed + hand index, so a
+ * recovery replay recommits the same hashes (the seed already determines the wall, so this hides nothing extra).
+ */
+function wallSalt(entropy) {
+  let salt = "";
+  for (const byte of sha256(utf8ToBytes("wall-salt:" + entropy))) salt += SALT_CHARS[byte % 62];
+  return salt;
+}
+const sha256Hex = (text) => bytesToHex(sha256(utf8ToBytes(text)));
 
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 var WIND_NAME = { 1: "E", 2: "S", 3: "W", 4: "N" };
@@ -301,6 +315,7 @@ var GameEngine = class {
     this._deferredKanDora = 0;
     this.wall = wall;
     this.remain = wall.length;
+    this.wallRecord = this.buildWallRecord(wall.slice(0, 13 * this.playersN), wall.slice(13 * this.playersN), dead);
     const players = [];
     for (let s = 0; s < this.playersN; s++) {
       const score = this.scores ? this.scores[s] : this.startScore;
@@ -385,8 +400,8 @@ var GameEngine = class {
       riichiBangNum: this.riichiSticks,
       isAllLast: this.isAllLast(),
       gameID: "mock-" + Date.now() + "-" + this.handIndex,
-      duiCardsStrEncode: "",
-      duiCardsStrSaltEncode: "",
+      duiCardsStrEncode: this.wallRecord.strEncode,
+      duiCardsStrSaltEncode: this.wallRecord.saltEncode,
       ServerRedundantTimeOut: 0,
       FirstGameStartRedundantTimeOut: 0
     };
@@ -396,6 +411,37 @@ var GameEngine = class {
     });
     await this._d(this.T.step);
     await this.awaitTurn(this.dealerSeat, true, true);
+  }
+  /**
+   * The hand's wall in physical order, front to back, as the client's wall panel (GetDuiInfo) and Riichi City's wall code
+   * expect: the deal (dealer first, 4-4-4-1), the live wall in draw order (its tail is what each kan moves into the dead
+   * wall, matching drawReplacement's wall.pop()), then the dead wall stack by stack, ending with the rinshan stacks.
+   * GameStart commits SHA-256(salt) and SHA-256(code + salt); GameStop reveals the tiles, code and salt.
+   */
+  buildWallRecord(dealt, live, dead) {
+    const n = this.playersN;
+    const handOf = (seat) => dealt.slice(13 * seat, 13 * seat + 13);
+    const tiles = [];
+    for (let round = 0; round < 4; round++) {
+      for (let k = 0; k < n; k++) {
+        const hand = handOf((this.dealerSeat + k) % n);
+        tiles.push(...(round < 3 ? hand.slice(4 * round, 4 * round + 4) : hand.slice(12)));
+      }
+    }
+    tiles.push(...live);
+    const rinLen = this.sanma ? 8 : 4;
+    for (let q = dead.length / 2 - 1; q >= 0; q--) {
+      if (q < rinLen / 2) tiles.push(dead[rinLen - 1 - 2 * q], dead[rinLen - 2 - 2 * q]);
+      else tiles.push(dead[rinLen + 2 * (q - rinLen / 2)], dead[rinLen + 1 + 2 * (q - rinLen / 2)]);
+    }
+    const code = tiles.map((id) => toRiichi(id, this.akaSet.has(id))).join("");
+    const salt = wallSalt(this.seed != null ? this.seed + ":" + this.handIndex : String(Math.random()) + Math.random());
+    return { tiles, code, salt, strEncode: sha256Hex(code + salt), saltEncode: sha256Hex(salt) };
+  }
+  /** GameStop's wall fields; fixtures that end a hand without runHand have no wall to reveal. */
+  wallReveal() {
+    const record = this.wallRecord;
+    return { duiCards: record ? record.tiles.slice() : [], duiCardsStr: record ? record.code : "", duiCardsStrSalt: record ? record.salt : "" };
   }
   nextSeat(s) {
     return (s + 1) % this.playersN;
@@ -1522,9 +1568,7 @@ var GameEngine = class {
         liuJuManGuanSeats: nagashiWinners,
         liuJuType: res.liuJuType,
         liuJuSeat: res.liuJuSeat != null ? res.liuJuSeat : -1,
-        duiCards: [],
-        duiCardsStr: "",
-        duiCardsStrSalt: "",
+        ...this.wallReveal(),
         stopType: 0,
         winningStreak: 0
       });
@@ -1630,9 +1674,7 @@ var GameEngine = class {
       liuJuManGuanSeats: [],
       liuJuType: 0,
       liuJuSeat: -1,
-      duiCards: [],
-      duiCardsStr: "",
-      duiCardsStrSalt: "",
+      ...this.wallReveal(),
       stopType: 0,
       winningStreak: 0
     });

@@ -34,6 +34,7 @@ export function foldRiichiFrames(frames, mySeat) {
       state = {
         changWind: msg.changWind, juNum: msg.juNum, benChangNum: msg.benChangNum, zhuangSeat: msg.zhuangSeat,
         dora: [msg.baoPreCard], remain: msg.remainDuiCardNum, gameID: msg.gameID,
+        wallHash: msg.duiCardsStrEncode, saltHash: msg.duiCardsStrSaltEncode,
         defaultMinTimeout: msg.defaultMinTimeout, redundant: msg.ServerRedundantTimeOut,
         players: msg.userInfos.map((info) => ({
           seat: info.seat, initScore: Number(info.initScore), count: info.seat === msg.zhuangSeat ? 14 : 13,
@@ -191,8 +192,8 @@ export function buildRiichiReloadScene(frames, engine, mySeat = 0) {
     prePlayCard: pre ? pre.card : 0,
     preAction: pre ? pre.action : 0,
     preQiangInfos: pre ? pre.qiang : [],
-    duiCardsStrEncode: '',
-    duiCardsStrSaltEncode: '',
+    duiCardsStrEncode: state.wallHash || '',
+    duiCardsStrSaltEncode: state.saltHash || '',
     MapFriendPoll: {},
     FriendOutTime: 0,
   };

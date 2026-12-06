@@ -8,7 +8,7 @@
 - `riichi_ai_policy.mjs` — 立直三档 AI 共用期望值弃牌/鸣牌、押引与立直/默听框架；低级裁减待牌质量与顺位，中级保留但不搜索，高级加公开读牌和固定预算摸牌搜索（ADR 0006）。`engine.mjs` 的 `aiTurn/aiClaim` 按 `aiLevels` 控制能力，合法性与关键北保护三档共用。
 - `riichi_ai_read.mjs` — 高级 AI 读牌模型：只用公开信息（牌河顺序/摸切/立直/副露/宝牌/余牌）估计各家听牌概率、逐张放铳率与威胁打点；公开牌河日志由 `engine.mjs` 的 `discardLog` 提供。
 - `riichi_reload.mjs` — 重连快照：把本手已下发通知帧折叠为客户端可见局面，构造 `Offline2OnlineGameScene`（20163 `f100`）；不安全切点返回 `null` 退回整手重放。
-- `engine.mjs` — 立直 `GameEngine`：牌山、动作窗口、鸣牌/立直/杠/拔北、和了与流局、计分、局序（东风/半庄/一局）。牌局唯一真相。记录真人决策（`matchRecord()`），可按记录重演恢复（`replayLog`），同一决策可恢复已用时间（`replayClock`），断线冻结真人计时（`setHumanPresent`）。
+- `engine.mjs` — 立直 `GameEngine`：牌山、动作窗口、鸣牌/立直/杠/拔北、和了与流局、计分、局序（东风/半庄/一局）。牌局唯一真相。记录真人决策（`matchRecord()`），可按记录重演恢复（`replayLog`），同一决策可恢复已用时间（`replayClock`），断线冻结真人计时（`setHumanPresent`）。每局生成牌山代码与盐，开局下发 SHA-256、局结束公开（`buildWallRecord`，见架构 10.0.2）。
 - `ai.mjs`、`shanten.mjs` — AI 决策与向听；`yaku_map.mjs` 役种映射（计分依赖 `riichi` 包）。
 - `tiles.mjs` — 实体牌 ID ↔ 牌种转换，红宝依赖它。
 - `pb.mjs` + `riichi_desc.mjs` + `proto_enum.mjs` — 立直协议（protobufjs）。
@@ -25,7 +25,7 @@
 
 ## Integration
 - Used by: `mock/server.js` 与 `web-host.js`（经 bundle）、`local/*.mjs`（直接 import）、`test/`
-- Depends on: `protobufjs`、`riichi`
+- Depends on: `protobufjs`、`riichi`、`@noble/hashes`
 
 ## Gotchas
 - 所有动作先校验再改状态；非法动作后状态不变。

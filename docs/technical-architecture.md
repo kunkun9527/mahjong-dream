@@ -34,6 +34,7 @@
 | Protobuf | `protobufjs` 8.8.0 | 有描述文件的立直麻将内层协议 |
 | 线格式兼容 | 自研 schema-less Protobuf | 外层 packet、大厅未知/部分还原消息 |
 | 麻将辅助 | `riichi` 1.2.0 | 和牌解析、役种、符数与基础计分 |
+| 哈希 | `@noble/hashes` 2.5.0 | 牌山代码的同步 SHA-256（浏览器与 Node 通用） |
 | 打包 | esbuild 0.28.2 | 将 `mockjs/` 打包为浏览器兼容 IIFE |
 | 测试 | `node:test`、`node:assert/strict` | 单元、集成、回归和固定 seed 自战 |
 
@@ -412,6 +413,18 @@ sequenceDiagram
 
 重连快照（`riichi_reload.mjs`）：`openBaoPreCards` 列出全部已下发的指示牌（含已随岭上摸牌下发、尚未计入规则的杠宝），客户端重连后已全部显示；因此 `pre*` 不能指向“同一玩家打牌前还要补显”的明/加杠。连杠或杠后拔北时，折叠跳过前一杠，`pre*` 保持杠前那一手，否则重连后打牌会把同一张杠宝再显示一次。
 
+### 10.0.2 牌山代码与 SHA-256（回放“牌山”面板）
+
+每局开局时 `buildWallRecord()` 按物理顺序（牌山前端→后端）排出整副牌：配牌（庄家起 4-4-4-1）→ 活牌山按摸牌顺序（尾部就是每次杠/拔北移入王牌的那张，与 `drawReplacement` 的 `wall.pop()` 对应）→ 王牌逐墩、最后是岭上墩。牌山代码沿用一番街公开格式（每张 2 字符：`1m`–`9m`/`p`/`s`，`0` 为赤五，`1z`–`7z` 为东南西北白发中）；盐为 32 位字母数字，由 `SHA256("wall-salt:" + seed + ":" + 局序号)` 派生，不消耗牌局 RNG：固定 seed 时断线恢复按 seed 重放会重新承诺同一组哈希，与开局时左上角显示的一致（seed 已决定牌山，派生盐不额外泄露信息）；无 seed 时用 `Math.random` 作熵。不用 `crypto.getRandomValues`，否则同 seed 重放不再逐帧一致，且 `vm` 沙箱里加载打包产物的测试没有 `crypto`。
+
+- `NtfGameStart`：`duiCardsStrEncode = SHA256(代码+盐)`，`duiCardsStrSaltEncode = SHA256(盐)`，小写十六进制；对局中点左上角宝牌面板显示（`UILefttopPanelCom.InitDesc`，文案「本局『牌山编码+盐』/『盐字符串』SHA256码」）。重连快照字段 23/24 原样带上。
+- `NtfGameStop`：公开 `duiCards`（实体牌 ID，同一顺序）、`duiCardsStr`、`duiCardsStrSalt`。回放面板读当前局最后一步的这三个字段（`MGWatchGameManager.GetDuiInfo/GetDuiStr/GetDuiPassword`）；前 `总数 −（杠数 + 14）` 张放活牌山区，其余放王牌区，宝牌/里宝按牌 ID 上色。
+- SHA-256 用 `@noble/hashes`（同步；WebCrypto 是异步的，会打乱用假计时器的测试时序）。
+- 已知偏差：三麻王牌为 18 张，客户端按 14 张分区，多出的 4 张（第 3、4 杠宝及里宝）显示在活牌山区末尾。
+- 本次修改之前保存的牌谱没有这些字段，回放面板仍为空。
+
+回归见 `test/wall-code.test.mjs`。
+
 ### 10.1 状态
 
 比赛级状态：
@@ -626,6 +639,7 @@ userdata/profile.json
 - **数量**：未收藏的保留最近 100 场，收藏的不裁剪；取消收藏后按同一上限裁剪。四麻东风约 30 KB，四麻半庄约 77 KB，三麻半庄约 41 KB。
 - **持久化**：store 通过 `save/remove` 回调落盘。浏览器宿主每条一行 IndexedDB；IndexedDB 不可用时只留在本页内存。Node 宿主为 `userdata/paipu/<id>.json`（record 为 base64，原子写入，同一记录的写/删排队），读不出的文件跳过。
 - **导出/导入**：存档修改器导出的 JSON 带 `paipu` 数组（record 为 base64），所以 `MAX_API_BODY` 提到 64 MB；导入时文件没有 `paipu` 字段就保留现有牌谱。Reset Match Records 不动牌谱，New Account 清空。
+- **牌山面板**：回放的 Wall 按钮显示该局牌山、牌山代码和盐，数据来自每局 `NtfGameStop`（见 10.0.2）。
 - 回归：`test/paipu.test.mjs`。
 
 ## 13. 随机性与复现

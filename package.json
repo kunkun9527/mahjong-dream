@@ -11,6 +11,7 @@
     "test": "node --test \"test/**/*.test.mjs\""
   },
   "dependencies": {
+    "@noble/hashes": "2.5.0",
     "assert": "2.1.0",
     "protobufjs": "8.8.0",
     "riichi": "1.2.0",
