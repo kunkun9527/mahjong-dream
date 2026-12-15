@@ -14793,6 +14793,7 @@
     }
     // ================= One hand =================
     async runHand() {
+      this._acceptedClaim = false;
       this.handEnded = false;
       this._expectedDraw = null;
       this._expectedClaim = null;
@@ -15013,6 +15014,7 @@
       await this.awaitTurn(seat, true);
     }
     expectDraw(seat, drew, actions, cantPlays = [], base2 = this.baseTime) {
+      this._acceptedClaim = false;
       if (this.autoHuman || !this.players[seat]?.isHuman) {
         this._expectedDraw = null;
         return;
@@ -15055,6 +15057,7 @@
       return Result.Succ;
     }
     expectClaim(seat, discarderSeat, card, actions) {
+      this._acceptedClaim = false;
       if (this.autoHuman || !this.players[seat]?.isHuman || !actions?.length) {
         this._expectedClaim = null;
         return;
@@ -16720,12 +16723,13 @@
       if (!this.humanPresent) return Result.Fail_InvalidSequence;
       const result = this.validateClaimPayload(payload);
       if (result !== Result.Succ) {
-        if (!this._expectedClaim && !this.handEnded && !this.matchOver) this.resyncClaimWindow();
+        if (!this._expectedClaim && !this._acceptedClaim && !this.handEnded && !this.matchOver) this.resyncClaimWindow();
         return result;
       }
       this._freezeHumanClock();
       this._expectedClaim = null;
       this._processing = true;
+      this._acceptedClaim = true;
       if (this._pending && this._pending.kind === "claim") {
         this.resolveHumanPending(this._pending, payload || {});
       } else {
@@ -16739,6 +16743,7 @@
       this.emit(RiichiMsg.ENtfQiangCardEnd, this.buildQiangEnd(null, PlayAction.Guo, [], []));
     }
     cancelPending() {
+      this._acceptedClaim = false;
       if (this._humanClock) this.note("clock", JSON.stringify({ event: "cancel", ...this.humanTime() }));
       this._humanClock = null;
       this._publishHumanClock();

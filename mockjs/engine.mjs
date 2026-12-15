@@ -298,6 +298,7 @@ var GameEngine = class {
   }
   // ================= One hand =================
   async runHand() {
+    this._acceptedClaim = false;
     this.handEnded = false;
     this._expectedDraw = null;
     this._expectedClaim = null;
@@ -525,6 +526,7 @@ var GameEngine = class {
     await this.awaitTurn(seat, true);
   }
   expectDraw(seat, drew, actions, cantPlays = [], base = this.baseTime) {
+    this._acceptedClaim = false;
     if (this.autoHuman || !this.players[seat]?.isHuman) {
       this._expectedDraw = null;
       return;
@@ -569,6 +571,7 @@ var GameEngine = class {
     return Result.Succ;
   }
   expectClaim(seat, discarderSeat, card, actions) {
+    this._acceptedClaim = false;
     if (this.autoHuman || !this.players[seat]?.isHuman || !actions?.length) {
       this._expectedClaim = null;
       return;
@@ -2304,12 +2307,14 @@ var GameEngine = class {
     if (result !== Result.Succ) {
       // A claim arriving with no window open means the client still believes it is choosing: its button presses would
       // keep being swallowed there. Push the authoritative close (pass + empty end) so it drops them and resumes.
-      if (!this._expectedClaim && !this.handEnded && !this.matchOver) this.resyncClaimWindow();
+      if (!this._expectedClaim && !this._acceptedClaim && !this.handEnded && !this.matchOver) this.resyncClaimWindow();
       return result;
     }
     this._freezeHumanClock();
     this._expectedClaim = null;
     this._processing = true;
+    // An accepted claim is still in flight; a duplicate must not send an empty close before the actual result.
+    this._acceptedClaim = true;
     if (this._pending && this._pending.kind === "claim") {
       this.resolveHumanPending(this._pending, payload || {});
     } else {
@@ -2323,6 +2328,7 @@ var GameEngine = class {
     this.emit(RiichiMsg.ENtfQiangCardEnd, this.buildQiangEnd(null, PlayAction.Guo, [], []));
   }
   cancelPending() {
+    this._acceptedClaim = false;
     if (this._humanClock) this.note("clock", JSON.stringify({ event: "cancel", ...this.humanTime() }));
     this._humanClock = null;
     this._publishHumanClock();
