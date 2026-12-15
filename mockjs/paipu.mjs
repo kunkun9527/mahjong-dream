@@ -40,6 +40,50 @@ export function normalizePaipuEntry(value) {
   };
 }
 
+/** Explicit imports are all-or-nothing; recovering an existing store may still skip damaged rows. */
+function validateReplacement(values) {
+  if (!Array.isArray(values)) throw new TypeError('Game records must be an array');
+  const ids = new Set(), recordIds = new Set();
+  const protocol = globalThis.__mj.proto;
+  return values.map((value, index) => {
+    const invalid = () => new TypeError(`Invalid game record at index ${index}`);
+    const entry = normalizePaipuEntry(value);
+    if (!entry || ids.has(entry.id) || recordIds.has(entry.paipuId)) throw invalid();
+    const { summary } = entry;
+    const seats = new Set();
+    if (![summary.gameType, summary.subType, summary.roomType].every(Number.isSafeInteger)
+        || (summary.roomId != null && !Number.isSafeInteger(summary.roomId))
+        || (summary.gameId != null && typeof summary.gameId !== 'string')
+        || !summary.users.length || summary.users.length > 4) throw invalid();
+    for (const user of summary.users) {
+      if (!user || ![user.seat, user.uid, user.rank, user.score].every(Number.isSafeInteger)
+          || user.seat < 0 || user.seat > 3 || seats.has(user.seat)
+          || (user.name != null && typeof user.name !== 'string')
+          || (user.warrior != null && !Number.isSafeInteger(user.warrior))
+          || (user.skin != null && !Number.isSafeInteger(user.skin))) throw invalid();
+      seats.add(user.seat);
+    }
+    // Confirm the actual replay envelope: at least one hand and protocol step, not just nonempty base64.
+    try {
+      const hands = protocol.parse(entry.record).filter(([field, wire]) => field === 7 && wire === 2);
+      if (!hands.length) throw invalid();
+      for (const [, , hand] of hands) {
+        const steps = protocol.parse(hand).filter(([field, wire]) => field === 1 && wire === 2);
+        if (!steps.length) throw invalid();
+        for (const [, , step] of steps) {
+          const fields = protocol.parse(step);
+          const type = fields.find(([field, wire]) => field === 101 && wire === 0)?.[2];
+          if (!Number.isSafeInteger(type) || type <= 1000
+              || !fields.some(([field, wire]) => field === type - 1000 && wire === 2)) throw invalid();
+        }
+      }
+    } catch { throw invalid(); }
+    ids.add(entry.id);
+    recordIds.add(entry.paipuId);
+    return entry;
+  });
+}
+
 /**
  * entries: stored entries (any order); save(entry) / remove(id): persistence callbacks, may be async (errors are logged).
  */
@@ -132,7 +176,8 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
     exportAll() {
       return list.map((entry) => ({ ...entry, record: bytesToBase64(entry.record) }));
     },
-    /** Replace every record (import, new account); persistence is updated to match. */
+    validateReplacement,
+    /** Replace every record (validated import, new account, and internal use); persistence is updated to match. */
     replaceAll(next) {
       const before = list;
       setAll(next);

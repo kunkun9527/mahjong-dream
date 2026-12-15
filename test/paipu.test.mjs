@@ -96,7 +96,7 @@ test('local service: one file per record under userdata/paipu, read back into a 
 });
 
 test('profile host: export carries the records, import replaces them only when present, reset clears them', async () => {
-  const paipu = createPaipuStore({ entries: [entry(1)] });
+  const paipu = createPaipuStore({ entries: [transferableEntry(1)] });
   const host = createProfileHost(mock, createDefaultProfile(), { persist: () => {}, paipu });
   host.load();
   const saved = await host.handle({ action: 'export' });
@@ -160,6 +160,7 @@ for (const [label, gameType] of [['4-player', 4001], ['3-player', 4002]]) {
       await wait(10);
     }
     const players = gameType === 4002 ? 3 : 4;
+    assert.doesNotThrow(() => store.validateReplacement(store.exportAll()), 'actual generated records pass strict import');
 
     // 20801: one summary row with every player, ranks 1..n.
     const list = rpc(session, 20801, 4, P.W().v(5, -1).bytes());
@@ -235,7 +236,7 @@ for (const action of ['reset', 'import']) {
       paipu,
     });
     host.load();
-    const request = { action, profile: { ...profile, nickname: 'After import', paipu: [entry(2)] } };
+    const request = { action, profile: { ...profile, nickname: 'After import', paipu: [transferableEntry(2)] } };
     await assert.rejects(host.handle(request), /profile write denied/);
     assert.deepEqual(jobs, [], 'do not launch destructive record persistence jobs');
     assert.deepEqual(paipu.list({}).map((row) => row.id), [1]);
@@ -304,4 +305,42 @@ test('a successful deferred replacement only deletes after its save, never delet
     await new Promise(setImmediate);
     assert.ok(reintroduced ? !removed.includes(1) : removed.includes(1));
   }
+});
+
+const transferableEntry = (id, options = {}) => entry(id, {
+  summary: { gameType: 4001, subType: 1, roomType: 7, users },
+  record: P.W().s(7, P.W().s(1, P.W().s(1, new Uint8Array()).v(101, 1001).v(102, 1).bytes()).bytes()).bytes(),
+  ...options,
+});
+
+test('explicit saved record lists are validated completely before replacing any profile or record', async () => {
+  const previous = transferableEntry(1);
+  const jobs = [];
+  const paipu = createPaipuStore({
+    entries: [previous],
+    save: (row) => jobs.push(['save', row.id]),
+    remove: (id) => jobs.push(['remove', id]),
+  });
+  const profile = createDefaultProfile();
+  profile.nickname = 'Previous account';
+  const host = createProfileHost(mock, profile, { persist: () => jobs.push(['profile']), paipu });
+  host.load();
+  const profileWith = (paipu) => ({ ...profile, nickname: 'Imported account', paipu });
+
+  for (const malformed of [
+    [transferableEntry(2), { ...transferableEntry(3), record: 'not base64!' }],
+    [transferableEntry(2, { summary: { ...previous.summary, users: [null] } })],
+    [transferableEntry(2, { record: 'AQID' })], // Base64 alone does not make this a replay record.
+    [transferableEntry(2), transferableEntry(2, { paipuId: 'other' })],
+    [transferableEntry(2), transferableEntry(3, { paipuId: 'p2' })],
+    { damaged: true },
+  ]) {
+    await assert.rejects(host.handle({ action: 'import', profile: profileWith(malformed) }), /game record/i);
+    assert.equal(profile.nickname, 'Previous account');
+    assert.deepEqual(paipu.list({}).map((row) => row.id), [1]);
+    assert.deepEqual(jobs, []);
+  }
+  await host.handle({ action: 'import', profile: profileWith([]) });
+  assert.equal(profile.nickname, 'Imported account');
+  assert.deepEqual(jobs, [['profile'], ['remove', 1]], 'an explicit valid empty list still clears the old records');
 });

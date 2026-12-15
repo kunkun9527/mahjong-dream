@@ -311,7 +311,10 @@ test('a normal shutdown drains accepted game records, including those queued beh
     if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL');
     await exited;
   });
-  const paipu = [12, 13].map(id => ({ id, paipuId: 'record-' + id, record: 'AQID', summary: { users: [] } }));
+  const step = P.W().s(1, new Uint8Array()).v(101, 1001).v(102, 1).bytes();
+  const record = Buffer.from(P.W().s(7, P.W().s(1, step).bytes()).bytes()).toString('base64');
+  const paipu = [12, 13].map(id => ({ id, paipuId: 'record-' + id, record,
+    summary: { gameType: 4001, subType: 1, roomType: 7, users: [{ seat: 0, uid: 1, rank: 1, score: 30000 }] } }));
   const response = await fetch(url + 'api/profile', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'import', profile: { paipu } }) });
   assert.equal((await response.json()).ok, true);

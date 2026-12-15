@@ -276,12 +276,12 @@ export function createProfileHost(mock, profile, { persist, log = () => {}, paip
     // An imported save never resumes the match it may have been exported in.
     import: (request, revision) => {
       const next = request.profile;
-      const records = next && typeof next === 'object' && Array.isArray(next.paipu) ? next.paipu : null;
       if (next && typeof next === 'object' && !Array.isArray(next)) {
-        const { paipu: _records, ...rest } = next;
+        const { paipu: importedRecords, ...rest } = next;
+        const records = paipu && importedRecords !== undefined ? paipu.validateReplacement(importedRecords) : null;
         return replaceAndSave({ ...rest, activeMatch: null }, records, revision);
       }
-      return replaceAndSave(next, records, revision);
+      return replaceAndSave(next, null, revision);
     },
     reset: (_request, revision) => replaceAndSave(createDefaultProfile(), [], revision),
     dismissNotice: () => { profile.notice = null; return state(); },
