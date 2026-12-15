@@ -502,3 +502,38 @@ test('late packets cannot recreate a retired Riichi session or persist a new mat
     session.stop();
   }
 });
+
+for (const cut of ['prepare animation', 'pon animation']) {
+  test(`retiring during ${cut} cannot open a fresh clock on the detached table`, async () => {
+    const clocks = [];
+    const session = new RiichiSession({ speed: 0, seed: 11, startDealer: 0, onHumanClock: state => clocks.push(state) });
+    const engine = session.ensureEngine();
+    const animation = Promise.withResolvers();
+    await flush();
+    assert.ok(engine._prepareWaiter);
+    engine._d = () => animation.promise;
+    let pending;
+    if (cut === 'prepare animation') {
+      engine.submitPrepare();
+    } else {
+      engine.players[0].hand = [411, 412, 221, 231, 241, 251, 261, 271, 281, 291, 331, 341, 351];
+      engine.players[1].discards = [413];
+      pending = engine.executeClaim(0, PlayAction.Peng, 413, 1, [411, 412]);
+    }
+    try {
+      await flush();
+      session.stop();
+      const before = clocks.slice();
+      const wall = engine.wall.length;
+      animation.resolve();
+      await pending;
+      await flush();
+      assert.deepEqual(clocks, before, 'retired table must never write another clock projection');
+      assert.equal(engine.humanClockState(), null);
+      assert.equal(engine.wall.length, wall);
+    } finally {
+      animation.resolve();
+      session.stop();
+    }
+  });
+}

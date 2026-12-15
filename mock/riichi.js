@@ -15253,6 +15253,7 @@
       this.note("hand", `hand start, dealer P${this.dealerSeat} scores[${players.map((p) => p.score).join(",")}] riichi sticks ${this.riichiSticks} dora ${this.cardName(this.doraIndicators[0])} wall ${this.remain}`);
       this.emit(RiichiMsg.ENtfPrepare, { seat: 0, userInfos: emptyInfos });
       await this._d(this.T.step);
+      if (this.finished || this.handEnded) return;
       const dealer = players[this.dealerSeat];
       const firstTile = this.wall.shift();
       this.remain = this.wall.length;
@@ -16083,6 +16084,7 @@
       this._nextCantPlays = { seat, values: cantPlays };
       this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(seat, action, used));
       await this._d(this.T.claim);
+      if (this.finished || this.handEnded) return Result.Succ;
       this.expectDraw(seat, false, this.turnActions(seat, false), cantPlays);
       this.emit(RiichiMsg.ENtfQiangCardEnd, this.buildQiangEnd(seat, action, used, meldTiles));
       await this._d(this.T.claim);
