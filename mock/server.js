@@ -1638,6 +1638,23 @@
     return withChange(20103, takeWalletChanges(sess), P.W().v(1, 0).bytes());
   };
 
+  /** Interpret the inner routing envelope without touching a session or engine. */
+  function readRiichiEnvelope(fields) {
+    var msgType, inner;
+    for (var i = 0; i < fields.length; i++) {
+      var field = fields[i];
+      if (field[0] === 1) {
+        if (msgType !== undefined || field[1] !== 0 || !Number.isSafeInteger(field[2])) return null;
+        msgType = field[2];
+      } else if (field[0] === 100) {
+        if (inner !== undefined || field[1] !== 2) return null;
+        inner = field[2];
+      }
+    }
+    if (!msgType) return null;
+    return { msgType: msgType, inner: inner === undefined ? new Uint8Array(0) : inner };
+  }
+
   /** 20018 uplink: handed to the engine; all reply frames are pushed asynchronously via sess.push */
   HANDLERS[20018] = function (sess, payload, seq) {
     // If already left the table (tableId=0 after the 20102 settlement confirmation / 20025 return to lobby), do not lazily create a session again,
@@ -1648,19 +1665,9 @@
     // Wrong wire types or duplicate routing fields are not equivalent to omission.
     var fields;
     try { fields = P.parse(payload); } catch (_) { return []; }
-    var msgType, inner;
-    for (var i = 0; i < fields.length; i++) {
-      var field = fields[i];
-      if (field[0] === 1) {
-        if (msgType !== undefined || field[1] !== 0 || !Number.isSafeInteger(field[2])) return [];
-        msgType = field[2];
-      } else if (field[0] === 100) {
-        if (inner !== undefined || field[1] !== 2) return [];
-        inner = field[2];
-      }
-    }
-    if (!msgType) return [];
-    if (inner === undefined) inner = new Uint8Array(0);
+    var envelope = readRiichiEnvelope(fields);
+    if (!envelope) return [];
+    var msgType = envelope.msgType, inner = envelope.inner;
     var r = getRiichi(sess);
     if (!r) return [];
     var sync = sess._clientSync;
@@ -1680,6 +1687,23 @@
   };
 
   // ------------------------------------------------------------ Request dispatch
+  /** Interpret outer routing fields before the dispatcher performs any side effects. */
+  function readRequestEnvelope(fields) {
+    var d = {}, invalidPayload = false;
+    for (var i = 0; i < fields.length; i++) {
+      var field = fields[i], key = field[0];
+      // The schema-free codec also returns wide integers. Only unambiguous,
+      // representable routing values can enter the handler and JSON diagnostic paths.
+      if (key === 2 || key === 11) {
+        if (d[key] !== undefined || field[1] !== 0 || !Number.isSafeInteger(field[2]) || field[2] < 0) return null;
+      } else if (key === 3 && (d[key] !== undefined || field[1] !== 2)) invalidPayload = true;
+      d[key] = field[2];
+    }
+    var mid = d[2];
+    if (!mid || mid >= Number.MAX_SAFE_INTEGER) return null;
+    return { mid: mid, seq: d[11] || 0, invalidPayload: invalidPayload, payloadField: d[3], versionField: d[29] };
+  }
+
   function dispatch(sess, raw) {
     var fields;
     try {
@@ -1688,27 +1712,17 @@
       console.warn('[mock] unparseable frame %dB: %s', raw.length, e.message);
       return [];
     }
-    var d = {}, invalidPayload = false;
-    for (var i = 0; i < fields.length; i++) {
-      var field = fields[i], key = field[0];
-      // The schema-free codec also returns wide integers. Only unambiguous,
-      // representable routing values can enter the handler and JSON diagnostic paths.
-      if (key === 2 || key === 11) {
-        if (d[key] !== undefined || field[1] !== 0 || !Number.isSafeInteger(field[2]) || field[2] < 0) return [];
-      } else if (key === 3 && (d[key] !== undefined || field[1] !== 2)) invalidPayload = true;
-      d[key] = field[2];
-    }
-    var mid = d[2];
-    if (!mid || mid >= Number.MAX_SAFE_INTEGER) return [];
-    var seq = d[11] || 0;
-    if (invalidPayload) {
+    var envelope = readRequestEnvelope(fields);
+    if (!envelope) return [];
+    var mid = envelope.mid, seq = envelope.seq;
+    if (envelope.invalidPayload) {
       // A correctly addressed shop RPC must fail explicitly. Never dispatch an
       // invalid payload as an empty (and therefore valid) refresh request.
       if (mid === 100500 || mid === 100502) return [sess.wrap(mid + 1, P.W().v(1, 1).bytes(), seq, 1, null)];
       return [];
     }
-    var payload = (d[3] instanceof Uint8Array) ? d[3] : new Uint8Array(0);
-    if (d[29] instanceof Uint8Array) sess.version = P.fromUtf8(d[29]);
+    var payload = (envelope.payloadField instanceof Uint8Array) ? envelope.payloadField : new Uint8Array(0);
+    if (envelope.versionField instanceof Uint8Array) sess.version = P.fromUtf8(envelope.versionField);
     sess.lastSeq = seq;
 
     var st = REQ_STATS[mid];
