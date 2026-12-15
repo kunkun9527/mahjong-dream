@@ -21234,7 +21234,7 @@
           this.log("[client] <- ReqPrepare");
           this.send(RiichiMsg.ERspPrepare, { result: 0 });
           e.submitPrepare();
-          break;
+          return true;
         }
         case RiichiMsg.EReqPlayCard: {
           const e = this.ensureEngine();

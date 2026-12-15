@@ -313,3 +313,36 @@ test('replay cannot certify a new hand whose prefix replaced the cache between b
   assert.equal(session.ackClientSync(lastEnd, ws), true);
   assert.equal(session._needsResync, false);
 });
+
+test('the same prepared Unity view reconnects before its first actionable-clock acknowledgment', async (t) => {
+  const keys = ['seed', 'matchDelay', 'engineStartDelay', 'speed'];
+  const old = keys.map((key) => [key, mock.config[key]]);
+  Object.assign(mock.config, { seed: 777, matchDelay: 0, engineStartDelay: 0, speed: 0 });
+  const session = mock.createSession();
+  t.after(() => { session.destroy(); Object.assign(mock.config, Object.fromEntries(old)); });
+  const ws = socket();
+  session.resume(ws);
+  assert.equal(session.clientControl({ mjClientId: 'original-page' }, ws), true);
+  const match = P.W().v(1, 4001).v(3, 7).v(4, 1).v(6, 1).bytes();
+  const rpc = (id, payload = new Uint8Array()) =>
+    mock.dispatch(session, P.W().v(2, id).v(11, id).s(3, payload).bytes());
+  rpc(20403, P.W().s(1, match).bytes());
+  await until(() => session.riichi?.engine);
+  rpc(20018, P.W().v(1, RiichiMsg.EReqPrepare).s(100, new Uint8Array()).bytes());
+  const engine = session.riichi.engine;
+  await until(() => engine.humanClockState());
+  assert.equal(engine.humanClockState().running, false);
+  ws.readyState = 3;
+  session.suspend();
+  const reconnect = socket();
+  session.resume(reconnect);
+  assert.equal(session.clientControl({ mjClientId: 'original-page' }, reconnect), true);
+  const [reply] = rpc(20162);
+  assert.ok(P.dict(P.dict(reply)[3])[4], 'still in the original table');
+  await until(() => reconnect.frames.some((frame) => frame[2] === 20408) ||
+    reconnect.controls.some((control) => control.phase === "end"));
+  assert.equal(reconnect.frames.some((frame) => frame[2] === 20408), false,
+    'a prepared same-page reconnect must not force the cold lobby table-entry handshake');
+  assert.equal(session.riichi.engine, engine);
+  assert.equal(engine.humanClockState().running, false, 'the UI still has not confirmed actionability');
+});

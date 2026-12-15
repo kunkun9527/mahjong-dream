@@ -1110,6 +1110,12 @@
   };
   Recovery.tableReady = function (sess, accepted, msgType) {
     var sync = sess._clientSync;
+    // A prepared table view is known before Unity exposes its first action HUD.
+    // Do not tie page identity to clock readiness and never let a replay request claim it.
+    if (accepted === true && msgType === 1 && !sess._needsResync && sess._clientIdentified &&
+        sess.table === sess._announcedTable && sess.socket === sess._announcementSocket) {
+      sess._tableClientId = sess._clientId;
+    }
     if (accepted !== false && msgType === 1 && sync && sync.waitingTable) {
       sync.waitingTable = false;
       replayHand(sess, 0);
@@ -1196,7 +1202,7 @@
       var engine = sess.riichi && sess.riichi.engine;
       if (!engine || sess.replaying || sess._needsResync || engine.humanClockState()?.id !== control.mjClockReady) return false;
       var started = engine.markHumanReady(control.mjClockReady);
-      sess._tableClientId = sess._clientId;
+      if (started && sess._clientIdentified) sess._tableClientId = sess._clientId;
       return started;
     }
     return Recovery.ack(sess, control.mjSyncAck, socket);
@@ -1214,6 +1220,8 @@
     sess.replaying = false;
     sess._replayStarted = false;
     sess._tableClientId = null;
+    sess._announcedTable = null;
+    sess._announcementSocket = null;
     sess._retryWithoutSnapshot = false;
   };
   Recovery.begin = function (sess, reload) {
@@ -1523,7 +1531,13 @@
       sess.handFrames = [];
       log('  [match] => 20408 RankingMatchResultNotify (warrior=%s skin=%s seed=%s)',
         selfProfile.warrior, selfProfile.skin, matchSeed);
-      sess.push(20408, P.W().s(2, encTableInfo(sess, false)).bytes(), 1, null);
+      var announcedTable = sess.table, announcementSocket = sess.socket;
+      sess.push(20408, P.W().s(2, encTableInfo(sess, false)).bytes(), 1, null, null, function () {
+        if (sess.table === announcedTable && sess.socket === announcementSocket) {
+          sess._announcedTable = announcedTable;
+          sess._announcementSocket = announcementSocket;
+        }
+      });
 
       // 2) Each opponent is "offline-managed + seated" one by one: randomly assigned warriors
       var n = (sanma ? 3 : 4) - 1;
