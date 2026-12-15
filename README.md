@@ -110,6 +110,7 @@ npm run build   # rebuild mock/riichi.js from mockjs/
 ```
 
 - Browser and offline versions share one backend: [ADR 0007](docs/adr/0007-browser-and-node-hosts.md)
+- [Backend architecture review](docs/audits/backend-architecture-2026-12.md): module boundaries, refactoring costs, seeded protocol comparison and property-test inventory.
 - Architecture: [`docs/technical-architecture.md`](docs/technical-architecture.md) · Code map: [`codemap.md`](codemap.md)
 - Rules baseline: [ADR 0002](docs/adr/0002-use-mahjong-soul-ranked-rules.md) · AI tiers: [ADR 0006](docs/adr/0006-riichi-ai-levels.md) · NPCs and match recovery: [ADR 0008](docs/adr/0008-npc-roster-and-match-recovery.md) · Countdown bridge (hash-pinned derived Unity WASM): [ADR 0009](docs/adr/0009-derived-unity-clock-client.md) · English settlement han-level art (derived asset bundle): [ADR 0010](docs/adr/0010-derived-settlement-titles.md) · Yaku-name voices for NPC wins and the silent reveal cue (derived asset bundles): [ADR 0011](docs/adr/0011-silent-yaku-reveal-cue.md)
 - [AI, NPC and replay audit](docs/audits/ai-npc-paipu-2026-12.md): paired benchmark commands, uncertainty and local Unity checks. Basic estimates early tile availability from live kinds; higher tiers count visible copies. Style changes preferences, not the room level. Verify backups before switching versions: the same seed can play differently after an AI update. A failed record import can leave the profile saved but records only partly written; retry before reloading.

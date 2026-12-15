@@ -22,3 +22,5 @@
 - 2026-12：结算演示的独立 HTTP 服务只提供注入的游戏页、所需脚本和公开资源，不能用于浏览仓库。可用 `test/local-service.test.mjs` 验证；测试传入端口 0，不启动 Edge 或 Chrome。
 
 - `ai_benchmark.mjs` 支持 `npc:advanced` 等带风格标签、`old:advanced --baseline=路径`、同档同座风格对照及分段合并，未终局直接失败；见[盲测登记](../docs/audits/ai-npc-paipu-2026-12.md)。
+
+backend-trace.mjs 对两个独立构建按固定种子输出 wire、档案、动作、计时、牌谱逐场对拍；命令及边界见[评估报告](../docs/audits/backend-architecture-2026-12.md)。

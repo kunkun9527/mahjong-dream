@@ -58,3 +58,5 @@
 ## 游玩诊断与可复现属性
 
 从 [实机证据和缺陷映射](docs/audits/gameplay-reliability-2026-12.md) 进入。界面操作→`mock/server.js`（连接与表代次）→`mockjs/browser_entry.mjs`（活动授权）→`mockjs/engine.mjs`（裁判）。确认反向看 `clock-bridge.js` 的原生信号。七个 `test/gameplay-*.property.test.mjs` 与 `test/helpers/gameplay-property.mjs` 使用独立的确定性样本、同类失败缩减；扩样 `MJ_PROP_SCALE=2 node --test test/gameplay-*.property.test.mjs`。
+
+[后端架构评估与性质盘点](docs/audits/backend-architecture-2026-12.md)：共享权威引擎不变；只读帧解析、字节 codec 和可复现对拍可各自定位。

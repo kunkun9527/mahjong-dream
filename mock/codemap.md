@@ -32,3 +32,5 @@
 ## 恢复与动作验收
 
 `server.js` 的 20018 先核对内层路由再交给会话。冷入桌等 20408 送达；同页局面失败重试受 `_retryWithoutSnapshot` 约束。证据见 `../test/gameplay-protocol.property.test.mjs` 与[实机对照](../docs/audits/gameplay-reliability-2026-12.md)。
+
+server.js 内层/外层帧解析为私有纯函数；先解析再分发。日志、RPC 回复、连接/牌桌/恢复门禁仍由调用者管理。
