@@ -21028,6 +21028,10 @@
         }
         case RiichiMsg.EReqSetInternalState: {
           const values = payload.InternalState || payload.internalState || {};
+          if (Object.entries(values).some(([key, value]) => !/^[0-5]$/.test(key) || value !== 0 && value !== 1)) {
+            this.send(RiichiMsg.ERspSetInternalState, { result: Result.Fail_InvalidParam });
+            return false;
+          }
           this.opts.internalState = { ...this.opts.internalState, ...values };
           this.clientInternalState = { ...this.clientInternalState, ...values };
           if (this.engine) this.engine.setInternalState(values);
