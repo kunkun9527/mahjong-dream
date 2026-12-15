@@ -134,30 +134,38 @@ test('property: replacement hand replay begins at index zero before its ACK can 
   });
 });
 
-test('a delayed Prepare cannot launch cold-page replay before table entry or run the replay twice', t => {
+test('property: a delayed Prepare cannot launch cold-page replay before table entry or run the replay twice', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const s = mock.createSession(), current = ws();
-  t.after(() => s.destroy());
-  const engine = live(s);
-  s.handFrames = [[1001, empty], [1003, empty], [1010, empty]];
-  s.resume(current);
-  s.clientControl({ mjClientId: 'fresh-page' }, current);
-  mock.dispatch(s, request(20162));
-  const prepare = seq => mock.dispatch(s, request(20018, seq, P.W().v(1, 1).bytes()));
-  prepare(2);
-  advance(t, 10);
-  assert.deepEqual(events(current), [], 'no old gameplay before this page receives TableInfo');
-  t.mock.timers.tick(150);
-  advance(t, 5);
-  assert.ok(current.frames.some(frame => frame[2] === 20408));
-  assert.deepEqual(events(current), [1001]);
-  prepare(3);
-  advance(t, 20);
-  assert.deepEqual(events(current), [1001, 1003, 1010]);
-  const ends = current.controls.filter(c => c.phase === 'end');
-  assert.equal(ends.length, 1);
-  assert.equal(engine.humanPresent, false);
-  assert.equal(s.ackClientSync(ends[0], current), true);
+  await property({
+    seed: 0x204080, samples: 48,
+    generate: random => ({ delay: int(random, 149) }),
+    check({ delay }) {
+      const s = mock.createSession(), current = ws();
+      try {
+        const engine = live(s);
+        s.handFrames = [[1001, empty], [1003, empty], [1010, empty]];
+        s.resume(current);
+        s.clientControl({ mjClientId: 'fresh-page' }, current);
+        mock.dispatch(s, request(20162));
+        const prepare = seq => mock.dispatch(s, request(20018, seq, P.W().v(1, 1).bytes()));
+        advance(t, delay);
+        prepare(2);
+        advance(t, 1);
+        assert.deepEqual(events(current), [], 'no old gameplay before this page receives TableInfo');
+        t.mock.timers.tick(150);
+        advance(t, 5);
+        assert.ok(current.frames.some(frame => frame[2] === 20408));
+        assert.deepEqual(events(current), [1001]);
+        prepare(3);
+        advance(t, 20);
+        assert.deepEqual(events(current), [1001, 1003, 1010]);
+        const ends = current.controls.filter(c => c.phase === 'end');
+        assert.equal(ends.length, 1);
+        assert.equal(engine.humanPresent, false);
+        assert.equal(s.ackClientSync(ends[0], current), true);
+      } finally { s.destroy(); }
+    },
+  });
 });
 
 test('property: a stale lobby close cannot evict the parked table (including pre-open lobby sockets)', async t => {
@@ -243,39 +251,47 @@ test('property: cancel-match invalidates pending starts but cannot erase active 
   });
 });
 
-test('malformed inner actions cannot acknowledge prepare, consume a decision, or start replay', t => {
+test('property: malformed inner actions cannot acknowledge prepare, consume a decision, or start replay', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const s = mock.createSession(), current = ws();
-  t.after(() => s.destroy());
-  const engine = live(s);
-  const { RiichiSession, decodeMsg, MSG_NAME } = globalThis.__mj.riichi;
-  const applied = [], replies = [];
-  const game = new RiichiSession({ onFrame: (event, bytes) => replies.push([event, decodeMsg(MSG_NAME[event], bytes).result]) });
-  Object.assign(engine, {
-    submitPrepare() { applied.push('prepare'); },
-    submitDraw() { applied.push('draw'); return 0; },
-    submitClaim() { applied.push('claim'); return 0; },
-    humanTime() { return {}; },
-    setInternalState() {},
+  await property({
+    seed: 0x204081, samples: 48,
+    generate: random => ({ width: 1 + int(random, 8) }),
+    shrink: ({ width }) => width > 1 ? [{ width: 1 }] : [],
+    check({ width }) {
+      const s = mock.createSession(), current = ws();
+      try {
+        const engine = live(s);
+        const { RiichiSession, decodeMsg, MSG_NAME } = globalThis.__mj.riichi;
+        const applied = [], replies = [];
+        const game = new RiichiSession({ onFrame: (event, bytes) => replies.push([event, decodeMsg(MSG_NAME[event], bytes).result]) });
+        Object.assign(engine, {
+          submitPrepare() { applied.push('prepare'); },
+          submitDraw() { applied.push('draw'); return 0; },
+          submitClaim() { applied.push('claim'); return 0; },
+          humanTime() { return {}; },
+          setInternalState() {},
+        });
+        game.onSettingsChange = () => applied.push('settings');
+        game.engine = engine;
+        game.stop = () => {};
+        s.riichi = game;
+        s.handFrames = [[1001, empty], [1003, empty]];
+        s.resume(current);
+        mock.dispatch(s, request(20162));
+        t.mock.timers.tick(150);
+        advance(t, 4);
+        for (const action of [1, 3, 5, 7]) {
+          const broken = P.W().v(1, action).s(100, new Uint8Array(width).fill(0x80)).bytes();
+          mock.dispatch(s, request(20018, action + 1, broken));
+        }
+        advance(t, 10);
+        assert.deepEqual(applied, []);
+        assert.deepEqual(replies, [[2, 2], [4, 2], [6, 2], [8, 2]]);
+        assert.ok(!current.controls.some(control => control.phase === 'end'));
+        assert.equal(s._clientSync.waitingTable, true);
+      } finally { s.destroy(); }
+    },
   });
-  game.onSettingsChange = () => applied.push('settings');
-  game.engine = engine;
-  game.stop = () => {};
-  s.riichi = game;
-  s.handFrames = [[1001, empty], [1003, empty]];
-  s.resume(current);
-  mock.dispatch(s, request(20162));
-  t.mock.timers.tick(150);
-  advance(t, 4);
-  for (const action of [1, 3, 5, 7]) {
-    const broken = P.W().v(1, action).s(100, new Uint8Array([0x80])).bytes();
-    mock.dispatch(s, request(20018, action + 1, broken));
-  }
-  advance(t, 10);
-  assert.deepEqual(applied, []);
-  assert.deepEqual(replies, [[2, 2], [4, 2], [6, 2], [8, 2]]);
-  assert.ok(!current.controls.some(control => control.phase === 'end'));
-  assert.equal(s._clientSync.waitingTable, true);
 });
 
 test('property: snapshot requires exactly the authoritative visible hand, not merely its length', async () => {
