@@ -318,16 +318,28 @@ function summarize(meta, games, timings) {
   }
   // Paired by seed: for each seed, the mean of A-label samples minus the mean of B-label samples.
   const seedList = [...new Set(games.map((g) => g.seed))].sort((a, b) => a - b);
+  const buckets = new Map();
+  for (const sample of samples) {
+    // Map would match NaN to itself, unlike the original strict comparison.
+    if (Number.isNaN(sample.seed)) continue;
+    let labels = buckets.get(sample.seed);
+    if (!labels) buckets.set(sample.seed, labels = new Map());
+    let group = labels.get(sample.label);
+    if (!group) labels.set(sample.label, group = []);
+    group.push(sample);
+  }
   const perSeed = (field) => seedList.map((seed) => {
     const mean = (label) => {
-      const g = samples.filter((s) => s.seed === seed && s.label === label);
-      return g.reduce((a, s) => a + s[field], 0) / Math.max(1, g.length);
+      const group = buckets.get(seed)?.get(label) ?? [];
+      // Keep encounter order and the original addition semantics.
+      return group.reduce((a, sample) => a + sample[field], 0) / Math.max(1, group.length);
     };
     return mean(la) - mean(lb);
   });
-  const dDelta = pairedStat(perSeed('delta'));
+  const deltaBySeed = perSeed('delta');
+  const dDelta = pairedStat(deltaBySeed);
   const dPlace = pairedStat(perSeed('place'));
-  out.paired = { delta: dDelta, place: dPlace, perSeedDelta: Object.fromEntries(seedList.map((s, i) => [s, perSeed('delta')[i]])) };
+  out.paired = { delta: dDelta, place: dPlace, perSeedDelta: Object.fromEntries(seedList.map((s, i) => [s, deltaBySeed[i]])) };
   lines.push(`paired diff ${la} − ${lb} (${seedList.length} seed clusters): score delta ${dDelta.mean.toFixed(0)}±${uncertainty(dDelta.se)}, 95%CI [${uncertainty(dDelta.lo)}, ${uncertainty(dDelta.hi)}]; place ${dPlace.mean.toFixed(3)}±${uncertainty(dPlace.se, 3)}, 95%CI [${uncertainty(dPlace.lo, 3)}, ${uncertainty(dPlace.hi, 3)}]`);
   return { lines, out, samples };
 }
@@ -381,4 +393,4 @@ console.log(`raw results: ${writeRaw(raw, samples, out)}.{json,csv}`);
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) await main();
-export { parseLabel, seatStyle, seatLayouts, ratioStat, pairedStat, routeAiMethods, stylePairs, rosterId, addHand };
+export { summarize, parseLabel, seatStyle, seatLayouts, ratioStat, pairedStat, routeAiMethods, stylePairs, rosterId, addHand };

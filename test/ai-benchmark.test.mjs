@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seatLayouts, ratioStat, pairedStat, routeAiMethods } from '../tools/ai_benchmark.mjs';
+import { summarize, seatLayouts, ratioStat, pairedStat, routeAiMethods } from '../tools/ai_benchmark.mjs';
 
 test('benchmark: 3p/4p layouts do not repeat, both groups are balanced across seats, and 3p covers both the majority and the minority', () => {
   for (const n of [3, 4]) {
@@ -92,4 +92,22 @@ test('benchmark: only the old styled seat sees the baseline roster, new and neut
   assert.equal(seatStyle(parseLabel('old:advanced'), 2, getOld), null);
   assert.throws(() => seatStyle(parseLabel('old:npc:advanced'), 2, null));
   assert.throws(() => parseLabel('npc:old:advanced'));
+});
+
+test('benchmark: paired summaries keep encounter order, missing labels and legacy schemas', () => {
+  const labels = ['intermediate', 'basic'];
+  const seat = (label, delta, place) => ({ seat: 0, label, delta, place, dealIn: 0, hands: 1, wins: 0 });
+  const games = [
+    { seed: 3, seats: [seat(labels[0], 1e16, 1), seat(labels[1], -17, 2)] },
+    { seed: 1, seats: [seat(labels[0], 9, 2), seat('ignored', 123, 1)] },
+    { seed: 3, seats: [seat(labels[0], 1, 3), seat(labels[0], -1e16, 2)] },
+    { seed: 2, seats: [] },
+  ];
+  const { out, samples } = summarize({ schema: 3, labels }, games, {});
+  assert.equal(samples.length, 6);
+  assert.deepEqual(out.paired, {
+    delta: pairedStat([9, 0, 17]),
+    place: pairedStat([2, 0, 0]),
+    perSeedDelta: { 1: 9, 2: 0, 3: 17 },
+  });
 });
