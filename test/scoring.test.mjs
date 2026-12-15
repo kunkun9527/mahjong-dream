@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { GameEngine } from '../mockjs/engine.mjs';
 import { RiichiMsg } from '../mockjs/proto_enum.mjs';
 import { tileId } from '../mockjs/tiles.mjs';
+import { engineFixture } from './helpers/riichi-fixtures.mjs';
 
 function makePlayer(seat, score = 25_000) {
   return {
@@ -236,3 +237,20 @@ test('final settlement writes local rank changes into the original client fields
   assert.equal(info.ptLevel, 12);
   assert.equal(info.ptPoint, 400);
 });
+
+for (const [players, tenpai, expected] of [
+  [3, [true, false, false], [2000, -1000, -1000]],
+  [3, [false, true, true], [-2000, 1000, 1000]],
+  [3, [false, false, false], [0, 0, 0]],
+  [3, [true, true, true], [0, 0, 0]],
+  [4, [true, false, false, false], [3000, -1000, -1000, -1000]],
+]) {
+  test(`${players}p exhaustive draw transfers the correct noten pool for ${tenpai.join(',')}`, async () => {
+    const { engine, frames } = engineFixture({ players, maxHands: 1 });
+    const before = engine.scores.slice();
+    await engine.endHand({ type: 'draw', tenpai });
+    assert.deepEqual(engine.scores.map((score, seat) => score - before[seat]), expected);
+    const settlement = frames.find(({ event }) => event === RiichiMsg.ENtfGameStop);
+    assert.deepEqual(settlement.payload.userInfos.map(({ score }) => score), engine.scores);
+  });
+}

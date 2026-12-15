@@ -1540,8 +1540,9 @@ var GameEngine = class {
         const tenpaiSeats = res.tenpai.map((tenpai, seat) => tenpai ? seat : -1).filter((seat) => seat >= 0);
         const notenSeats = res.tenpai.map((tenpai, seat) => tenpai ? -1 : seat).filter((seat) => seat >= 0);
         if (tenpaiSeats.length && notenSeats.length) {
-          const receive = Math.floor(3_000 / tenpaiSeats.length);
-          const payment = Math.floor(3_000 / notenSeats.length);
+          const notenPool = n === 3 ? 2_000 : 3_000;
+          const receive = notenPool / tenpaiSeats.length;
+          const payment = notenPool / notenSeats.length;
           for (const seat of tenpaiSeats) scores[seat] += receive;
           for (const seat of notenSeats) scores[seat] -= payment;
         }
