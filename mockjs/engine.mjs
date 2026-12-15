@@ -1493,7 +1493,8 @@ var GameEngine = class {
       donor.drawnTile = null;
       this.updateWaits(donor);
     }
-    this.note("win", `P${seats.join("/")} ron P${loser}'s ${this.cardName(card)}${robbed ? "(chankan)" : ""} ${[...wins].map(([seat, win]) => `P${seat}:${this.winText(win)}`).join(" ")}`);
+    const robText = robbed ? (extra.chankan ? "(chankan)" : "(robbed North)") : "";
+    this.note("win", `P${seats.join("/")} ron P${loser}'s ${this.cardName(card)}${robText} ${[...wins].map(([seat, win]) => `P${seat}:${this.winText(win)}`).join(" ")}`);
     // A ron is a claim too, and the client starts the win sequence from the Hu claim notice and leaves the claim
     // phase only on NtfQiangCardEnd (it hides its own buttons only on its own Hu notice). Announcing just the final
     // NtfGameStop leaves the hand frozen on screen with no win animation.

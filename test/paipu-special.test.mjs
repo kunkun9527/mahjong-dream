@@ -88,7 +88,9 @@ const cases = [
 
 for (const spec of cases) test('replay through 20901: ' + spec.title, { timeout: 30000 }, async t => {
   const turns = spec.turns.slice();
+  const log = [];
   function arrange() {
+    this.log = message => log.push(message);
     this.maxHands = 1;
     this.startDealer = this.dealerSeat = 0;
     this.rng = programmedWall(spec);
@@ -112,7 +114,11 @@ for (const spec of cases) test('replay through 20901: ' + spec.title, { timeout:
   }
   const { stop, coverage } = await replayMatch(t, { n: spec.n, seed: 111, arrange });
   assert.equal(turns.length, 0);
-  if (spec.rob) assert.ok(coverage.has('rob-' + spec.rob));
+  if (spec.rob) {
+    assert.ok(coverage.has('rob-' + spec.rob));
+    const event = log.find(line => line.includes('[win]'));
+    assert.match(event, spec.rob === A.BaBei ? /\(robbed North\)/ : /\(chankan\)/);
+  }
   assert.equal(stop.isFinal, true);
   assert.deepEqual(stop.huSeats, spec.winners || []);
   assert.equal(stop.liuJuType, spec.drawType || 0);

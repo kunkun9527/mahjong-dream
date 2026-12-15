@@ -15945,7 +15945,8 @@
         donor.drawnTile = null;
         this.updateWaits(donor);
       }
-      this.note("win", `P${seats.join("/")} ron P${loser}'s ${this.cardName(card)}${robbed ? "(chankan)" : ""} ${[...wins].map(([seat, win]) => `P${seat}:${this.winText(win)}`).join(" ")}`);
+      const robText = robbed ? extra.chankan ? "(chankan)" : "(robbed North)" : "";
+      this.note("win", `P${seats.join("/")} ron P${loser}'s ${this.cardName(card)}${robText} ${[...wins].map(([seat, win]) => `P${seat}:${this.winText(win)}`).join(" ")}`);
       for (const seat of seats) this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(seat, PlayAction.Hu, []));
       this.emit(RiichiMsg.ENtfQiangCardEnd, { ...this.buildQiangEnd(null, PlayAction.Hu, [], []), seats: seats.slice() });
       await this._d(this.T.claim);
