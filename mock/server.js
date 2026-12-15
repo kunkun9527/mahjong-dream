@@ -1081,7 +1081,7 @@
     // Riichi: when a snapshot can be safely restored at the current cut point, put the position snapshot in f100 per the original protocol so the client takes the Reload path,
     // and then only the new frames after the cut point are sent; cut points such as the prepare phase, 0 tiles left, or the robbing-kan window still use a full-hand replay.
     var cut = -1;
-    if (live && sess._canReload && !sess._replayStarted && sess.riichi && sess.riichi.reloadScene) {
+    if (live && sess._canReload && !sess._retryWithoutSnapshot && !sess._replayStarted && sess.riichi && sess.riichi.reloadScene) {
       var scene = sess.riichi.reloadScene(sess.handFrames);
       if (scene) {
         w.s(100, scene);
@@ -1142,6 +1142,7 @@
     this.replaying = false;
     this._replayStarted = false;
     this._tableClientId = null;
+    this._retryWithoutSnapshot = false;
   };
   Session.prototype.beginClientSync = function (reload) {
     this.cancelClientSync();
@@ -1150,6 +1151,11 @@
     if (socket && socket._sync) socket._sync({ phase: 'start', id: sync.id, reload: !!reload });
     sync.timer = setTimeout(function () {
       if (self._clientSync !== sync || self.socket !== socket) return;
+      // A consumed 20163 does not prove the native Reload machine reached its
+      // playable state. Repeating the identical cut forever can strand a table.
+      // Retry via this hand's notifications on the NEXT connection. Do not
+      // relax the deadline, thaw the clock, or reuse any previous acknowledgement.
+      if (reload) self._retryWithoutSnapshot = true;
       stampLog('[resync] client has not confirmed recovery complete; staying frozen and retrying id=' + sync.id);
       if (socket.close) socket.close(1012, 'client recovery confirmation timeout');
     }, 30000);
@@ -1167,6 +1173,7 @@
       return false;
     }
     this.cancelClientSync();
+    this._retryWithoutSnapshot = false;
     this._tableClientId = this._clientId;
     this.replaying = false; this._replayStarted = false;
     playerBack(this);

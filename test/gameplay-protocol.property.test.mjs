@@ -381,3 +381,52 @@ test('property: loosely interleaved heartbeat replies and queued pushes preserve
     },
   });
 });
+
+test('property: retry a timed-out position snapshot via complete hand replay, never by guessing completion', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await property({
+    seed: 0x20163, samples: 48,
+    generate: random => ({ count: 1 + int(random, 23), seq: 1 + int(random, 40) }),
+    shrink: ({ count, seq }) => count > 1 || seq > 1 ? [{ count: 1, seq: 1 }] : [],
+    check({ count, seq }) {
+      const s = mock.createSession(), first = ws(), second = ws();
+      const history = [1003, ...Array.from({ length: count }, (_, i) => 1004 + (i % 4))];
+      try {
+        const engine = live(s);
+        s._tableClientId = 'same-page';
+        s.riichi.reloadScene = () => Uint8Array.of(8, 1);
+        s.handFrames = [[1001, empty], ...history.map(id => [id, empty])];
+        const reconnect = socket => {
+          s.resume(socket);
+          s.clientControl({ mjClientId: 'same-page' }, socket);
+          const [response] = mock.dispatch(s, request(20162, seq));
+          return P.dict(P.dict(response)[3])[100];
+        };
+        assert.ok(reconnect(first));
+        advance(t, 200);
+        assert.deepEqual(events(first), []);
+        const lost = first.controls.find(c => c.phase === 'end');
+        assert.ok(lost);
+        t.mock.timers.tick(29799);
+        assert.equal(first.closes, 0);
+        t.mock.timers.tick(1);
+        assert.equal(first.closes, 1);
+        assert.equal(engine.humanPresent, false);
+        first.readyState = 3;
+        s.suspend();
+        assert.equal(reconnect(second), undefined, 'do not repeat an unconfirmed native Reload forever');
+        advance(t, 220);
+        assert.deepEqual(events(second), history);
+        assert.equal(s.ackClientSync(lost, first), false);
+        assert.equal(s.ackClientSync(lost, second), false);
+        assert.equal(engine.humanPresent, false);
+        const final = second.controls.find(c => c.phase === 'end');
+        assert.ok(final && final.counter > 0);
+        assert.equal(s.ackClientSync(final, second), true);
+        assert.equal(engine.humanPresent, true);
+        s.resetTableSync();
+        assert.equal(s._retryWithoutSnapshot ?? false, false);
+      } finally { s.destroy(); }
+    },
+  });
+});
