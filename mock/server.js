@@ -287,13 +287,51 @@
     }, 0);
   };
 
+  // Table lifecycle owns matchmaking generations, entry/exit and the current
+  // hand's cache. It does not own the socket or decide when to release recovery.
+  var Table = {};
+  Table.clearUi = function (sess) {
+    sess.tableId = 0;
+    sess.seat = -1;
+    sess.table = null;
+  };
+  Table.retireTimers = function (sess) {
+    if (sess.matchTimer) { clearTimeout(sess.matchTimer); sess.matchTimer = null; }
+    if (sess.engineStartTimer) { clearTimeout(sess.engineStartTimer); sess.engineStartTimer = null; }
+    sess.matchToken += 1;
+  };
+  Table.cancelPending = function (sess) {
+    Table.retireTimers(sess);
+    Table.clearUi(sess);
+  };
+  Table.exit = function (sess) {
+    clearMatchRecord(sess);
+    Table.cancelPending(sess);
+    sess.handFrames = [];
+    Recovery.resetTable(sess);
+    if (sess.riichi) { try { sess.riichi.stop(); } catch (e) {} sess.riichi = null; }
+  };
+  Table.setRestored = function (sess, table) {
+    sess.table = table;
+    sess.tableId = 1;
+    sess.seat = 0;
+    sess.rankRoomId = table.rankRoomId || null;
+    sess.handFrames = [];
+  };
+  Table.cacheFrame = function (sess, ev, bytes) {
+    if (ev === RIICHI_NTF_TO_PREPARE) sess.handFrames = [];
+    sess.handFrames.push([ev, bytes]);
+  };
+  /** Node's owned socket dropped before its pending table could start. */
+  Session.prototype.cancelTableOnDisconnect = function () {
+    if (!this.riichi && (this.matchTimer || this.engineStartTimer)) Table.cancelPending(this);
+  };
+
   /** Release attached resources when the connection closes */
   Session.prototype.destroy = function () {
     this.cancelClientSync();
     if (this._resyncTimer) { clearTimeout(this._resyncTimer); this._resyncTimer = null; }
-    if (this.matchTimer) { clearTimeout(this.matchTimer); this.matchTimer = null; }
-    if (this.engineStartTimer) { clearTimeout(this.engineStartTimer); this.engineStartTimer = null; }
-    this.matchToken += 1;
+    Table.retireTimers(this);
     if (this.riichi) {
       try { this.riichi.stop(); } catch (e) { /* ignore */ }
       this.riichi = null;
@@ -978,8 +1016,7 @@
         // Note: this is independent of sess.push. During a disconnect, push loses frames because the socket is closed,
         // but the cache still records them, so after reconnect the AI's draw/discard progress during the disconnect can be filled in for the client.
         if (ev >= 1000) {
-          if (ev === RIICHI_NTF_TO_PREPARE) sess.handFrames = [];
-          sess.handFrames.push([ev, bytes]);
+          Table.cacheFrame(sess, ev, bytes);
           // Replay in progress: new frames are only enqueued, and replayHand catches up with them in index order,
           // so historical frames and new frames do not interleave and scramble the client's match.
           if (sess.replaying) {
@@ -1436,45 +1473,7 @@
       .bytes();
   }
 
-  /** 20403 KgameServerRankingMatchRequest -> 20404; then forms the table asynchronously and starts the match */
-  HANDLERS[20403] = function (sess, payload) {
-    var srm = {};
-    try {
-      var d = P.dict(payload);
-      if (d[1] instanceof Uint8Array) srm = P.dict(d[1]);
-    } catch (e) { /* Use default values */ }
-    if (d && d[1] instanceof Uint8Array) {
-      log('  [match] request=%s', Array.prototype.map.call(d[1], function (b) {
-        return ('0' + b.toString(16)).slice(-2);
-      }).join(''));
-    }
-
-    // This project only supports single-player riichi: Sichuan, Dou Dizhu, Guandan and other games show "offline unavailable"
-    if (!RIICHI_GAME_TYPES[srm[1]]) {
-      log('  [match] gameType=%s is not Riichi; unavailable offline', srm[1]);
-      return offlineUnavailable(sess, 20404);
-    }
-
-    // The gameType in the request decides 3- vs 4-player; the URL parameter ?mjPlayers takes priority
-    var sanma = srm[1] === GAME_TYPE.SANMA;
-    if (CONFIG.playersExplicit) sanma = CONFIG.players === 3;
-    else CONFIG.players = sanma ? 3 : 4;
-    if (!CONFIG.matchLengthExplicit) CONFIG.matchLength = Number(srm[2] || 0) === 1 ? 'hanchan' : 'east';
-    var oneRound = null;
-    if (Number(srm[3]) === MJ.oneRound.ONE_ROUND_ROOM_TYPE) {
-      var orRoom = MJ.oneRound.oneRoundRoom(Number(srm[4] || 0), Number(srm[5] || 0));
-      if (!orRoom || !MJ.oneRound.canAffordOneRound(USERDATA, orRoom)) {
-        log('  [match] 1-Round roomID=%s roomLevel=%s rejected: config not found or entry fee insufficient', srm[4], srm[5]);
-        return [[20404, P.W().v(1, 1).bytes(), 1, null]];
-      }
-      oneRound = { id: orRoom.id, cost: orRoom.cost, rewards: orRoom.rewards };
-    }
-    sess.rankRoomId = !oneRound && [1, 2, 3, 4].includes(Number(srm[4])) ? Number(srm[4]) : null;
-
-    log('  [match] gameType=%s roomType=%s roomID=%s -> %s-player %s',
-      srm[1], srm[3], srm[4], sanma ? '3' : '4',
-      oneRound ? '1-Round(' + oneRound.id + ')' : CONFIG.matchLength === 'hanchan' ? 'Hanchan' : 'East');
-
+  Table.startMatchmaking = function (sess, sanma, srm, oneRound) {
     sess.resetTableSync();
     sess.tableId = 1;
     sess.seat = 0;
@@ -1546,6 +1545,48 @@
         if (g && g.ensureEngine) g.ensureEngine();
       }, engineStartDelay);
     }, delay);
+  };
+
+  /** 20403 KgameServerRankingMatchRequest -> 20404; then forms the table asynchronously and starts the match */
+  HANDLERS[20403] = function (sess, payload) {
+    var srm = {};
+    try {
+      var d = P.dict(payload);
+      if (d[1] instanceof Uint8Array) srm = P.dict(d[1]);
+    } catch (e) { /* Use default values */ }
+    if (d && d[1] instanceof Uint8Array) {
+      log('  [match] request=%s', Array.prototype.map.call(d[1], function (b) {
+        return ('0' + b.toString(16)).slice(-2);
+      }).join(''));
+    }
+
+    // This project only supports single-player riichi: Sichuan, Dou Dizhu, Guandan and other games show "offline unavailable"
+    if (!RIICHI_GAME_TYPES[srm[1]]) {
+      log('  [match] gameType=%s is not Riichi; unavailable offline', srm[1]);
+      return offlineUnavailable(sess, 20404);
+    }
+
+    // The gameType in the request decides 3- vs 4-player; the URL parameter ?mjPlayers takes priority
+    var sanma = srm[1] === GAME_TYPE.SANMA;
+    if (CONFIG.playersExplicit) sanma = CONFIG.players === 3;
+    else CONFIG.players = sanma ? 3 : 4;
+    if (!CONFIG.matchLengthExplicit) CONFIG.matchLength = Number(srm[2] || 0) === 1 ? 'hanchan' : 'east';
+    var oneRound = null;
+    if (Number(srm[3]) === MJ.oneRound.ONE_ROUND_ROOM_TYPE) {
+      var orRoom = MJ.oneRound.oneRoundRoom(Number(srm[4] || 0), Number(srm[5] || 0));
+      if (!orRoom || !MJ.oneRound.canAffordOneRound(USERDATA, orRoom)) {
+        log('  [match] 1-Round roomID=%s roomLevel=%s rejected: config not found or entry fee insufficient', srm[4], srm[5]);
+        return [[20404, P.W().v(1, 1).bytes(), 1, null]];
+      }
+      oneRound = { id: orRoom.id, cost: orRoom.cost, rewards: orRoom.rewards };
+    }
+    sess.rankRoomId = !oneRound && [1, 2, 3, 4].includes(Number(srm[4])) ? Number(srm[4]) : null;
+
+    log('  [match] gameType=%s roomType=%s roomID=%s -> %s-player %s',
+      srm[1], srm[3], srm[4], sanma ? '3' : '4',
+      oneRound ? '1-Round(' + oneRound.id + ')' : CONFIG.matchLength === 'hanchan' ? 'Hanchan' : 'East');
+
+    Table.startMatchmaking(sess, sanma, srm, oneRound);
 
     // The one-round "play again" does not go through 20102 leave-table; rewards / entry-fee increments not sent in the previous hand arrive with this reply.
     return withChange(20404, takeWalletChanges(sess));
@@ -1610,11 +1651,7 @@
   function restoreMatch(sess, record, opts) {
     opts = opts || {};
     if (!record || !record.table || !Array.isArray(record.log)) throw new TypeError('invalid match record');
-    sess.table = record.table;
-    sess.tableId = 1;
-    sess.seat = 0;
-    sess.rankRoomId = record.table.rankRoomId || null;
-    sess.handFrames = [];
+    Table.setRestored(sess, record.table);
     sess.restore = { log: record.log, clock: record.clock, present: false };
     var g = getRiichi(sess);
     if (!g) throw new Error('riichi backend not loaded');
@@ -1641,26 +1678,14 @@
   HANDLERS[20405] = function (sess) {
     if (sess.liveMatch()) return [[20406, new Uint8Array(0), 1, null]];
     log('  [match] matchmaking cancelled');
-    if (sess.matchTimer) { clearTimeout(sess.matchTimer); sess.matchTimer = null; }
-    if (sess.engineStartTimer) { clearTimeout(sess.engineStartTimer); sess.engineStartTimer = null; }
-    sess.matchToken += 1;
-    sess.tableId = 0;
-    sess.seat = -1;
-    sess.table = null;
+    Table.cancelPending(sess);
     return [[20406, new Uint8Array(0), 1, null]];
   };
 
   /** 20025 LeaveTable -> 20026: the player clicks "return to lobby" during the match or on the settlement screen */
   HANDLERS[20025] = function (sess) {
     log('  [leave] left table');
-    clearMatchRecord(sess);
-    if (sess.matchTimer) { clearTimeout(sess.matchTimer); sess.matchTimer = null; }
-    if (sess.engineStartTimer) { clearTimeout(sess.engineStartTimer); sess.engineStartTimer = null; }
-    sess.matchToken += 1;
-    sess.tableId = 0; sess.seat = -1;
-    sess.table = null; sess.handFrames = [];
-    sess.resetTableSync();
-    if (sess.riichi) { try { sess.riichi.stop(); } catch (e) {} sess.riichi = null; }
+    Table.exit(sess);
     return withChange(20026, takeWalletChanges(sess));
   };
 
@@ -1668,14 +1693,7 @@
    *  Real capture: after isFinal settlement the client sends this message to confirm exit; the server replies 20103 and then returns to the lobby. */
   HANDLERS[20102] = function (sess) {
     log('  [finish] client confirmed settlement complete, leaving match');
-    clearMatchRecord(sess);
-    if (sess.matchTimer) { clearTimeout(sess.matchTimer); sess.matchTimer = null; }
-    if (sess.engineStartTimer) { clearTimeout(sess.engineStartTimer); sess.engineStartTimer = null; }
-    sess.matchToken += 1;
-    sess.tableId = 0; sess.seat = -1;
-    sess.table = null; sess.handFrames = [];
-    sess.resetTableSync();
-    if (sess.riichi) { try { sess.riichi.stop(); } catch (e) {} sess.riichi = null; }
+    Table.exit(sess);
     return withChange(20103, takeWalletChanges(sess), P.W().v(1, 0).bytes());
   };
 

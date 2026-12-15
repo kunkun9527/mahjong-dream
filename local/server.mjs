@@ -417,16 +417,7 @@ websocketServer.on('connection', (websocket) => {
     adapter.readyState = 3;
     if (activeSocket !== websocket || closing) return;
     activeSocket = null;
-    if (!session.riichi && (session.matchTimer || session.engineStartTimer)) {
-      if (session.matchTimer) clearTimeout(session.matchTimer);
-      if (session.engineStartTimer) clearTimeout(session.engineStartTimer);
-      session.matchTimer = null;
-      session.engineStartTimer = null;
-      session.matchToken += 1;
-      session.tableId = 0;
-      session.seat = -1;
-      session.table = null;
-    }
+    session.cancelTableOnDisconnect();
     session.suspend();
     profileHost.touch();
     if (session.riichi?.engine && !session.riichi.matchOver) {
