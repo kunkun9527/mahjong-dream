@@ -6,6 +6,9 @@
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __typeError = (msg) => {
+    throw TypeError(msg);
+  };
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
   var __esm = (fn, res, err) => function __init() {
     if (err) throw err[0];
@@ -43,6 +46,10 @@
     mod
   ));
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+  var __accessCheck = (obj, member, msg) => member.has(obj) || __typeError("Cannot " + msg);
+  var __privateGet = (obj, member, getter) => (__accessCheck(obj, member, "read from private field"), getter ? getter.call(obj) : member.get(obj));
+  var __privateAdd = (obj, member, value) => member.has(obj) ? __typeError("Cannot add the same private member more than once") : member instanceof WeakSet ? member.add(obj) : member.set(obj, value);
+  var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "write to private field"), setter ? setter.call(obj, value) : member.set(obj, value), value);
 
   // mockjs/process_shim.mjs
   var process;
@@ -12455,6 +12462,305 @@
     return kinds.every((k) => k >= 41 && k <= 44 && k === kinds[0]);
   }
 
+  // mockjs/decision-window.mjs
+  init_process_shim();
+  var SERVER_REDUNDANT_TIMEOUT = 3;
+  var DecisionWindow = class {
+    constructor(port, humanPresent) {
+      this.port = port;
+      this.humanPresent = humanPresent;
+      this._pending = null;
+      this._humanClock = null;
+      this._windowId = 0;
+      this._expectedDraw = null;
+      this._expectedClaim = null;
+      this._bufferedDraw = null;
+      this._bufferedClaim = null;
+      this._timedOut = null;
+      this._acceptedClaim = false;
+    }
+    startHand() {
+      this._acceptedClaim = false;
+      this._expectedDraw = null;
+      this._expectedClaim = null;
+      this._timedOut = null;
+    }
+    clearExpectedDraw() {
+      this._expectedDraw = null;
+    }
+    clearExpectedClaim() {
+      this._expectedClaim = null;
+    }
+    clearBuffered() {
+      this._bufferedDraw = null;
+      this._bufferedClaim = null;
+    }
+    finishHand() {
+      if (this._pending?.timer) clearTimeout(this._pending.timer);
+      if (this._humanClock) this.port.note("clock", JSON.stringify({ event: "hand-end", ...this.humanTime() }));
+      this._humanClock = null;
+      this._publishHumanClock();
+      this._pending = null;
+      this.clearBuffered();
+      this.clearExpectedDraw();
+      this.clearExpectedClaim();
+    }
+    restoreElapsed(saved, kindMismatch) {
+      const clock = this._humanClock;
+      if (!kindMismatch && clock && saved?.id === clock.id && saved.kind === clock.kind && Number.isFinite(saved.elapsedMs) && saved.elapsedMs > 0) {
+        clock.elapsedMs = Math.min(saved.elapsedMs, (clock.base + clock.bank + SERVER_REDUNDANT_TIMEOUT) * 1e3);
+      }
+    }
+    setHumanPresent(present) {
+      present = !!present;
+      if (this.humanPresent === present) return;
+      this.humanPresent = present;
+      const pending = this._pending;
+      if (!present) {
+        this._freezeHumanClock();
+        if (pending?.timer) {
+          clearTimeout(pending.timer);
+          pending.timer = null;
+        }
+      } else {
+        if (this._humanClock?.ready && this._humanClock.runningSince == null && !this._bufferedDraw && !this._bufferedClaim) {
+          this._humanClock.runningSince = performance.now();
+        }
+        if (pending && !pending.timer && !this.port.autoHuman) {
+          this._armHumanTimer(pending);
+          this._queueAutomatic(pending);
+        }
+      }
+      this._publishHumanClock();
+      this.port.note("clock", JSON.stringify({ event: present ? "resume" : "pause", ...this.humanTime() }));
+    }
+    _openHumanClock(kind, base2 = this.port.baseTime) {
+      this._humanClock = {
+        id: ++this._windowId,
+        kind,
+        base: base2,
+        bank: Number.isFinite(this.port.seat(0).timeBank) ? this.port.seat(0).timeBank : this.port.extraTime,
+        ready: !this.port.deferHumanClock || this.port.autoHuman,
+        elapsedMs: 0,
+        runningSince: this.humanPresent && (!this.port.deferHumanClock || this.port.autoHuman) ? performance.now() : null
+      };
+      this._publishHumanClock();
+      this.port.note("clock", JSON.stringify({ event: "open", ...this.humanTime() }), true);
+    }
+    markHumanReady(id) {
+      const clock = this._humanClock;
+      if (!clock || clock.id !== id || clock.ready || !this.humanPresent || this.port.finished || this.port.replaying) return false;
+      clock.ready = true;
+      clock.runningSince = performance.now();
+      this._publishHumanClock();
+      if (this._pending && !this._pending.timer) this._armHumanTimer(this._pending);
+      this.port.note("clock", JSON.stringify({ event: "playable", ...this.humanTime() }), true);
+      return true;
+    }
+    _freezeHumanClock() {
+      const clock = this._humanClock;
+      if (clock?.runningSince != null) {
+        clock.elapsedMs += performance.now() - clock.runningSince;
+        clock.runningSince = null;
+        this._publishHumanClock();
+      }
+    }
+    humanClockState() {
+      const clock = this._humanClock;
+      if (!clock) return null;
+      const time = this.humanTime();
+      const baseMs = Math.max(0, clock.base * 1e3 - time.elapsedMs);
+      const totalMs = Math.max(0, (clock.base + clock.bank) * 1e3 - time.elapsedMs);
+      return { id: clock.id, baseMs, extraMs: totalMs - baseMs, running: clock.runningSince != null };
+    }
+    _publishHumanClock() {
+      this.port.publishClock(this.humanClockState());
+    }
+    humanTime() {
+      const c = this._humanClock;
+      if (!c) return { defaultMinTimeout: this.port.baseTime, leftTimer: Math.ceil(this.port.seat(0)?.timeBank ?? this.port.extraTime) };
+      const elapsedMs = c.elapsedMs + (c.runningSince == null ? 0 : performance.now() - c.runningSince);
+      const elapsed = elapsedMs / 1e3;
+      const baseLeft = Math.max(0, c.base - elapsed);
+      const bankLeft = Math.max(0, c.bank - Math.max(0, elapsed - c.base));
+      return {
+        id: c.id,
+        kind: c.kind,
+        elapsedMs,
+        bankLeft,
+        defaultMinTimeout: Math.ceil(baseLeft),
+        leftTimer: Math.ceil(bankLeft),
+        timeoutMs: Math.max(0, (c.base + c.bank + SERVER_REDUNDANT_TIMEOUT) * 1e3 - elapsedMs)
+      };
+    }
+    expectDraw(seat, drew, actions, cantPlays = [], base2 = this.port.baseTime) {
+      this._acceptedClaim = false;
+      if (this.port.autoHuman || !this.port.seat(seat)?.isHuman) {
+        this._expectedDraw = null;
+        return;
+      }
+      this.port.setProcessing(false);
+      if (this._timedOut?.kind === "draw") this._timedOut = null;
+      this._expectedDraw = { seat, drew, actions: actions.slice(), cantPlays: cantPlays.slice() };
+      this._openHumanClock("draw", base2);
+    }
+    expectClaim(seat, discarderSeat, card, actions) {
+      this._acceptedClaim = false;
+      if (this.port.autoHuman || !this.port.seat(seat)?.isHuman || !actions?.length) {
+        this._expectedClaim = null;
+        return;
+      }
+      this.port.setProcessing(false);
+      if (this._timedOut?.kind === "claim") this._timedOut = null;
+      this._expectedClaim = { seat, discarderSeat, card, actions: actions.slice() };
+      this._openHumanClock("claim");
+      this.port.note("claim", `open call window P${seat} can call[${actions.map((act) => this.port.claimName(act)).join("/")}] from P${discarderSeat}'s ${this.port.cardName(card)}`);
+    }
+    resolveHumanPending(pending, payload, source = "client") {
+      if (this._pending !== pending) return;
+      if (pending.timer) clearTimeout(pending.timer);
+      this._freezeHumanClock();
+      const time = this.humanTime();
+      const player = this.port.seat(0);
+      const bankBefore = player.timeBank;
+      player.timeBank = time.bankLeft;
+      if (source === "client" && payload?.isTimeout) source = "client-timeout";
+      this.port.note("clock", JSON.stringify({ event: "resolve", ...time, source, bankBefore, bankAfter: player.timeBank }));
+      this._humanClock = null;
+      this._publishHumanClock();
+      if (pending.kind === "draw") this._expectedDraw = null;
+      else this._expectedClaim = null;
+      this._pending = null;
+      const applied = {};
+      for (const key of ["action", "card", "otherCards"]) if (payload?.[key] != null) applied[key] = payload[key];
+      const act = pending.kind === "claim" ? this.port.claimName(applied.action) : this.port.drawName(applied.action);
+      const cards = [applied.card, ...applied.otherCards || []].filter((value) => value != null).map((value) => this.port.cardName(value)).join(" ");
+      this.port.note("human", act + (cards ? " " + cards : "") + " time used " + (time.elapsedMs / 1e3).toFixed(1) + "s time bank " + Math.round(player.timeBank * 10) / 10 + "s");
+      this.port.record([pending.kind === "draw" ? "d" : "c", applied, player.timeBank]);
+      pending.resolve(payload || {});
+    }
+    _armHumanTimer(pending) {
+      if (!this._humanClock?.ready) return;
+      const time = this.humanTime();
+      this.port.note("clock", JSON.stringify({ event: "arm", ...time, deadline: Date.now() + time.timeoutMs }), true);
+      pending.timer = setTimeout(() => {
+        if (this._pending !== pending || !this.humanPresent) return;
+        const payload = this.port.timeoutHumanAction(pending.kind);
+        this.port.note("timeout", "window#" + time.id + " server timeout, executing default action");
+        this.resolveHumanPending(pending, payload, "server-timeout");
+        this._timedOut = { kind: pending.kind, payload, id: time.id };
+      }, time.timeoutMs);
+    }
+    waitHuman(kind) {
+      if (!this._humanClock) this._openHumanClock(kind);
+      const replayed = this.port.replayNext(kind === "draw" ? "d" : "c");
+      if (replayed) {
+        this._humanClock = null;
+        this._publishHumanClock();
+        if (kind === "draw") this._expectedDraw = null;
+        else this._expectedClaim = null;
+        this.port.seat(0).timeBank = replayed[2];
+        this.port.record(replayed);
+        return Promise.resolve({ ...replayed[1] });
+      }
+      return new Promise((resolve) => {
+        const pending = { kind, resolve, timer: null };
+        this._pending = pending;
+        const buffered = kind === "draw" ? this._bufferedDraw : this._bufferedClaim;
+        this.port.note("clock", JSON.stringify({ event: "wait", ...this.humanTime(), buffered: buffered != null }), true);
+        if (buffered != null) {
+          if (kind === "draw") this._bufferedDraw = null;
+          else this._bufferedClaim = null;
+          this.port.note("clock", JSON.stringify({ event: "consume-buffer", ...this.humanTime() }), true);
+          this.resolveHumanPending(pending, buffered);
+          return;
+        }
+        if (this.port.autoHuman) {
+          const payload = this.port.automaticHumanAction(kind) || this.port.timeoutHumanAction(kind);
+          queueMicrotask(() => this.resolveHumanPending(pending, payload, "autoplay"));
+          return;
+        }
+        if (this.humanPresent) {
+          this._armHumanTimer(pending);
+          this._queueAutomatic(pending);
+        }
+      });
+    }
+    _queueAutomatic(pending) {
+      if (!this.port.automaticHumanAction(pending.kind)) return;
+      queueMicrotask(() => {
+        if (this._pending !== pending || !this.humanPresent) return;
+        const automatic = this.port.automaticHumanAction(pending.kind);
+        if (automatic) this.resolveHumanPending(pending, automatic, "client-setting");
+      });
+    }
+    /**
+     * The client's countdown can still be running when the server times the window out (the two clocks start at
+     * different moments). Its late request is then rejected and the client keeps the buttons up. A late request that
+     * matches what the server already did (Pass, or the same auto discard) is acknowledged as a no-op: no state change,
+     * no time charge, no humanLog entry. Anything else (a late Pon, Ron or a different discard) still fails.
+     * The receipt lives until the next window of the same kind opens.
+     */
+    ackTimedOut(kind, payload) {
+      const done = this._timedOut;
+      if (!done || done.kind !== kind || (kind === "draw" ? this._expectedDraw : this._expectedClaim)) return false;
+      if (Number(payload?.action ?? PlayAction.Normal) !== done.payload.action) return false;
+      const accepted = kind === "claim" ? done.payload.action === PlayAction.Guo : Number(payload?.card) === done.payload.card;
+      if (accepted) this.port.note("clock", JSON.stringify({ event: "late-ack", id: done.id, kind }));
+      return accepted;
+    }
+    submitDraw(payload) {
+      if (this.ackTimedOut("draw", payload)) return Result.Succ;
+      if (!this.humanPresent) return Result.Fail_InvalidSequence;
+      const result = this.port.validateTurnPayload(payload);
+      if (result !== Result.Succ) return result;
+      this._freezeHumanClock();
+      this._expectedDraw = null;
+      this.port.setProcessing(true);
+      if (this._pending && this._pending.kind === "draw") {
+        this.resolveHumanPending(this._pending, payload || {});
+      } else {
+        this._bufferedDraw = payload || {};
+      }
+      return Result.Succ;
+    }
+    submitClaim(payload) {
+      if (this.ackTimedOut("claim", payload)) return Result.Succ;
+      if (!this.humanPresent) return Result.Fail_InvalidSequence;
+      const result = this.port.validateClaimPayload(payload);
+      if (result !== Result.Succ) {
+        if (!this._expectedClaim && !this._acceptedClaim && !this.port.handEnded && !this.port.matchOver) this.port.resyncClaimWindow();
+        return result;
+      }
+      this._freezeHumanClock();
+      this._expectedClaim = null;
+      this.port.setProcessing(true);
+      this._acceptedClaim = true;
+      if (this._pending && this._pending.kind === "claim") {
+        this.resolveHumanPending(this._pending, payload || {});
+      } else {
+        this._bufferedClaim = payload || {};
+      }
+      return Result.Succ;
+    }
+    cancelPending() {
+      this._acceptedClaim = false;
+      if (this._humanClock) this.port.note("clock", JSON.stringify({ event: "cancel", ...this.humanTime() }));
+      this._humanClock = null;
+      this._publishHumanClock();
+      this._expectedDraw = null;
+      this._expectedClaim = null;
+      this._timedOut = null;
+      this._bufferedDraw = null;
+      this._bufferedClaim = null;
+      if (!this._pending) return;
+      if (this._pending.timer) clearTimeout(this._pending.timer);
+      const resolve = this._pending.resolve;
+      this._pending = null;
+      resolve({});
+    }
+  };
+
   // mockjs/shanten.mjs
   init_process_shim();
   function tileIndex(id) {
@@ -13258,8 +13564,8 @@
     if (child.exhausted) parent.fellBack = true;
   }
   function policyWaits(ctx, counts, meldCount, remainOf = ctx.remainOf) {
-    var _a;
-    const memo = (_a = ctx.budget).waitsMemo || (_a.waitsMemo = /* @__PURE__ */ new Map());
+    var _a2;
+    const memo = (_a2 = ctx.budget).waitsMemo || (_a2.waitsMemo = /* @__PURE__ */ new Map());
     const key = `${meldCount}:${counts.join("")}`;
     let shape = memo.get(key);
     if (!shape) {
@@ -14589,13 +14895,14 @@
   var sha256Hex = (text) => bytesToHex(sha256(utf8ToBytes(text)));
   var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   var WIND_NAME = { 1: "E", 2: "S", 3: "W", 4: "N" };
-  var SERVER_REDUNDANT_TIMEOUT = 3;
   var kindOf22 = (id) => {
     const d = decodeId(id);
     return d.suit * 10 + d.rank;
   };
-  var GameEngine = class {
+  var _decision, _a;
+  var GameEngine = (_a = class {
     constructor(opts = {}) {
+      __privateAdd(this, _decision);
       const {
         players = 4,
         akaCount = 1,
@@ -14639,16 +14946,8 @@
       this.dealerSeat = this.startDealer;
       this.scores = null;
       this.xunNum = 0;
-      this._pending = null;
-      this._humanClock = null;
-      this._windowId = 0;
       this._processing = false;
-      this._expectedDraw = null;
-      this._expectedClaim = null;
       this._nextCantPlays = null;
-      this._bufferedDraw = null;
-      this._bufferedClaim = null;
-      this._timedOut = null;
       this._prepareWaiter = null;
       this.matchOver = false;
       this.finished = false;
@@ -14667,7 +14966,84 @@
       this._liveSpeed = this.speed;
       if (this.replaying) this.speed = 0;
       this.onReplayDone = opts.onReplayDone || null;
-      this.humanPresent = opts.humanPresent !== false;
+      const engine = this;
+      __privateSet(this, _decision, new DecisionWindow({
+        get autoHuman() {
+          return engine.autoHuman;
+        },
+        get deferHumanClock() {
+          return engine.deferHumanClock;
+        },
+        get finished() {
+          return engine.finished;
+        },
+        get handEnded() {
+          return engine.handEnded;
+        },
+        get matchOver() {
+          return engine.matchOver;
+        },
+        get replaying() {
+          return engine.replaying;
+        },
+        get baseTime() {
+          return engine.baseTime;
+        },
+        get extraTime() {
+          return engine.extraTime;
+        },
+        seat: (i) => this.players?.[i],
+        isAiSeat: (p) => this.isAiSeat(p),
+        setProcessing: (active) => {
+          this._processing = active;
+        },
+        note: (...args) => this.note(...args),
+        publishClock: (clock) => this.onHumanClock?.(clock),
+        replayNext: (kind) => this._replayNext(kind),
+        record: (entry) => this._record(entry),
+        claimName: (action) => this.claimName(action),
+        drawName: (action) => this.drawName(action),
+        cardName: (card) => this.cardName(card),
+        automaticHumanAction: (kind) => this.automaticHumanAction(kind),
+        timeoutHumanAction: (kind) => this.timeoutHumanAction(kind),
+        validateTurnPayload: (payload) => this.validateTurnPayload(payload),
+        validateClaimPayload: (payload) => this.validateClaimPayload(payload),
+        resyncClaimWindow: () => this.resyncClaimWindow()
+      }, opts.humanPresent !== false));
+    }
+    get _pending() {
+      return __privateGet(this, _decision)._pending;
+    }
+    get _humanClock() {
+      return __privateGet(this, _decision)._humanClock;
+    }
+    get _expectedDraw() {
+      return __privateGet(this, _decision)._expectedDraw;
+    }
+    get _expectedClaim() {
+      return __privateGet(this, _decision)._expectedClaim;
+    }
+    get _bufferedDraw() {
+      return __privateGet(this, _decision)._bufferedDraw;
+    }
+    get _bufferedClaim() {
+      return __privateGet(this, _decision)._bufferedClaim;
+    }
+    get _timedOut() {
+      return __privateGet(this, _decision)._timedOut;
+    }
+    get _acceptedClaim() {
+      return __privateGet(this, _decision)._acceptedClaim;
+    }
+    get humanPresent() {
+      return __privateGet(this, _decision).humanPresent;
+    }
+    // Compatibility for existing diagnostics and tests that install expected-window fixtures.
+    set _expectedDraw(value) {
+      __privateGet(this, _decision)._expectedDraw = value;
+    }
+    set _expectedClaim(value) {
+      __privateGet(this, _decision)._expectedClaim = value;
     }
     _record(entry) {
       this.humanLog.push(entry);
@@ -14679,11 +15055,7 @@
       const next = this._replay?.[0];
       if (next && next[0] === kind) return this._replay.shift();
       if (next) this.log && this.log(`[riichi] record replay diverged: expected ${next[0]}, got ${kind}, continuing from current state`);
-      const saved = this._replayClock;
-      const clock = this._humanClock;
-      if (!next && clock && saved?.id === clock.id && saved.kind === clock.kind && Number.isFinite(saved.elapsedMs) && saved.elapsedMs > 0) {
-        clock.elapsedMs = Math.min(saved.elapsedMs, (clock.base + clock.bank + SERVER_REDUNDANT_TIMEOUT) * 1e3);
-      }
+      __privateGet(this, _decision).restoreElapsed(this._replayClock, !!next);
       this.replaying = false;
       this._replay = null;
       this._replayClock = null;
@@ -14693,89 +15065,19 @@
     }
     /** Hosts gate only real disconnection and unfinished recovery, never page visibility. */
     setHumanPresent(present) {
-      present = !!present;
-      if (this.humanPresent === present) return;
-      this.humanPresent = present;
-      const pending = this._pending;
-      if (!present) {
-        this._freezeHumanClock();
-        if (pending?.timer) {
-          clearTimeout(pending.timer);
-          pending.timer = null;
-        }
-      } else {
-        if (this._humanClock?.ready && this._humanClock.runningSince == null && !this._bufferedDraw && !this._bufferedClaim) {
-          this._humanClock.runningSince = performance.now();
-        }
-        if (pending && !pending.timer && !this.autoHuman) {
-          this._armHumanTimer(pending);
-          this._queueAutomatic(pending);
-        }
-      }
-      this._publishHumanClock();
-      this.note("clock", JSON.stringify({ event: present ? "resume" : "pause", ...this.humanTime() }));
-    }
-    _openHumanClock(kind, base2 = this.baseTime) {
-      this._humanClock = {
-        id: ++this._windowId,
-        kind,
-        base: base2,
-        bank: Number.isFinite(this.players[0].timeBank) ? this.players[0].timeBank : this.extraTime,
-        ready: !this.deferHumanClock || this.autoHuman,
-        elapsedMs: 0,
-        runningSince: this.humanPresent && (!this.deferHumanClock || this.autoHuman) ? performance.now() : null
-      };
-      this._publishHumanClock();
-      this.note("clock", JSON.stringify({ event: "open", ...this.humanTime() }), true);
+      return __privateGet(this, _decision).setHumanPresent(present);
     }
     /** The native HUD, not the network announcement, defines when this decision is playable. */
     markHumanReady(id) {
-      const clock = this._humanClock;
-      if (!clock || clock.id !== id || clock.ready || !this.humanPresent || this.finished || this.replaying) return false;
-      clock.ready = true;
-      clock.runningSince = performance.now();
-      this._publishHumanClock();
-      if (this._pending && !this._pending.timer) this._armHumanTimer(this._pending);
-      this.note("clock", JSON.stringify({ event: "playable", ...this.humanTime() }), true);
-      return true;
-    }
-    _freezeHumanClock() {
-      const clock = this._humanClock;
-      if (clock?.runningSince != null) {
-        clock.elapsedMs += performance.now() - clock.runningSince;
-        clock.runningSince = null;
-        this._publishHumanClock();
-      }
+      return __privateGet(this, _decision).markHumanReady(id);
     }
     /** Millisecond projection for the host bridge; no network grace or rounded wire values. */
     humanClockState() {
-      const clock = this._humanClock;
-      if (!clock) return null;
-      const time = this.humanTime();
-      const baseMs = Math.max(0, clock.base * 1e3 - time.elapsedMs);
-      const totalMs = Math.max(0, (clock.base + clock.bank) * 1e3 - time.elapsedMs);
-      return { id: clock.id, baseMs, extraMs: totalMs - baseMs, running: clock.runningSince != null };
-    }
-    _publishHumanClock() {
-      if (this.onHumanClock) this.onHumanClock(this.humanClockState());
+      return __privateGet(this, _decision).humanClockState();
     }
     /** Use a monotonic elapsed time for notices, deadlines, bank accounting and reload; wire seconds round up. */
     humanTime() {
-      const c = this._humanClock;
-      if (!c) return { defaultMinTimeout: this.baseTime, leftTimer: Math.ceil(this.players?.[0]?.timeBank ?? this.extraTime) };
-      const elapsedMs = c.elapsedMs + (c.runningSince == null ? 0 : performance.now() - c.runningSince);
-      const elapsed = elapsedMs / 1e3;
-      const baseLeft = Math.max(0, c.base - elapsed);
-      const bankLeft = Math.max(0, c.bank - Math.max(0, elapsed - c.base));
-      return {
-        id: c.id,
-        kind: c.kind,
-        elapsedMs,
-        bankLeft,
-        defaultMinTimeout: Math.ceil(baseLeft),
-        leftTimer: Math.ceil(bankLeft),
-        timeoutMs: Math.max(0, (c.base + c.bank + SERVER_REDUNDANT_TIMEOUT) * 1e3 - elapsedMs)
-      };
+      return __privateGet(this, _decision).humanTime();
     }
     uidOf(seat) {
       return this.uids[seat];
@@ -14862,11 +15164,8 @@
     }
     // ================= One hand =================
     async runHand() {
-      this._acceptedClaim = false;
       this.handEnded = false;
-      this._expectedDraw = null;
-      this._expectedClaim = null;
-      this._timedOut = null;
+      __privateGet(this, _decision).startHand();
       this._nextCantPlays = null;
       this.xunNum = 0;
       this.kanCount = 0;
@@ -15083,15 +15382,7 @@
       await this.awaitTurn(seat, true);
     }
     expectDraw(seat, drew, actions, cantPlays = [], base2 = this.baseTime) {
-      this._acceptedClaim = false;
-      if (this.autoHuman || !this.players[seat]?.isHuman) {
-        this._expectedDraw = null;
-        return;
-      }
-      this._processing = false;
-      if (this._timedOut?.kind === "draw") this._timedOut = null;
-      this._expectedDraw = { seat, drew, actions: actions.slice(), cantPlays: cantPlays.slice() };
-      this._openHumanClock("draw", base2);
+      return __privateGet(this, _decision).expectDraw(seat, drew, actions, cantPlays, base2);
     }
     validateTurnPayload(payload, expected = this._expectedDraw) {
       if (!expected || !this.players?.[expected.seat]) return Result.Fail_InvalidSequence;
@@ -15126,16 +15417,7 @@
       return Result.Succ;
     }
     expectClaim(seat, discarderSeat, card, actions) {
-      this._acceptedClaim = false;
-      if (this.autoHuman || !this.players[seat]?.isHuman || !actions?.length) {
-        this._expectedClaim = null;
-        return;
-      }
-      this._processing = false;
-      if (this._timedOut?.kind === "claim") this._timedOut = null;
-      this._expectedClaim = { seat, discarderSeat, card, actions: actions.slice() };
-      this._openHumanClock("claim");
-      this.note("claim", `open call window P${seat} can call[${actions.map((act) => this.claimName(act)).join("/")}] from P${discarderSeat}'s ${this.cardName(card)}`);
+      return __privateGet(this, _decision).expectClaim(seat, discarderSeat, card, actions);
     }
     validateClaimPayload(payload, expected = this._expectedClaim) {
       if (!expected || !this.players?.[expected.seat]) return Result.Fail_InvalidSequence;
@@ -15205,7 +15487,7 @@
         action = payload.action != null ? payload.action : PlayAction.Normal;
         card = payload.card != null ? payload.card : p.drawnTile;
       } else {
-        this._expectedDraw = null;
+        __privateGet(this, _decision).clearExpectedDraw();
         const d = this.aiTurn(seat, drew, can, cantPlays);
         action = d.action;
         card = d.card;
@@ -15510,8 +15792,7 @@
       );
       if (result !== Result.Succ) return result;
       this._processing = true;
-      this._bufferedDraw = null;
-      this._bufferedClaim = null;
+      __privateGet(this, _decision).clearBuffered();
       if (action === PlayAction.Hu) {
         await this.winTsumo(seat);
         return Result.Succ;
@@ -15639,7 +15920,7 @@
           this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(0, PlayAction.Guo, []));
         }
       } else {
-        this._expectedClaim = null;
+        __privateGet(this, _decision).clearExpectedClaim();
       }
       for (let seat = 0; seat < this.playersN; seat++) {
         if (seat === 0 && (humanHandled || !this.isAiSeat(this.players[0]))) continue;
@@ -15741,8 +16022,7 @@
       );
       if (validation !== Result.Succ) return validation;
       this._processing = true;
-      this._bufferedDraw = null;
-      this._bufferedClaim = null;
+      __privateGet(this, _decision).clearBuffered();
       this.note("meld", `P${seat} ${this.claimName(action)} P${discarderSeat}'s ${this.cardName(card)} hand[${otherCards.map((tile) => this.cardName(tile)).join(" ")}]`);
       const donor = this.players[discarderSeat];
       if (action === PlayAction.Hu) {
@@ -15815,7 +16095,7 @@
         if (payload?.action === PlayAction.Hu) claims.push({ seat: 0 });
         else this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(0, PlayAction.Guo, []));
       } else {
-        this._expectedClaim = null;
+        __privateGet(this, _decision).clearExpectedClaim();
       }
       for (let seat = 0; seat < this.playersN; seat++) {
         if (seat === 0 && (humanHandled || !this.isAiSeat(this.players[0]))) continue;
@@ -16015,15 +16295,7 @@
     async endHand(res) {
       if (this.handEnded) return;
       this.handEnded = true;
-      if (this._pending?.timer) clearTimeout(this._pending.timer);
-      if (this._humanClock) this.note("clock", JSON.stringify({ event: "hand-end", ...this.humanTime() }));
-      this._humanClock = null;
-      this._publishHumanClock();
-      this._pending = null;
-      this._bufferedDraw = null;
-      this._bufferedClaim = null;
-      this._expectedDraw = null;
-      this._expectedClaim = null;
+      __privateGet(this, _decision).finishHand();
       const n = this.playersN;
       const scores = this.players.map((p) => p.score);
       let dealerContinues = false;
@@ -16641,132 +16913,20 @@
       return { action: PlayAction.Normal, card: this.bestDiscard(player, { forbiddenKinds }).discardId };
     }
     resolveHumanPending(pending, payload, source = "client") {
-      if (this._pending !== pending) return;
-      if (pending.timer) clearTimeout(pending.timer);
-      this._freezeHumanClock();
-      const time = this.humanTime();
-      const player = this.players[0];
-      const bankBefore = player.timeBank;
-      player.timeBank = time.bankLeft;
-      if (source === "client" && payload?.isTimeout) source = "client-timeout";
-      this.note("clock", JSON.stringify({ event: "resolve", ...time, source, bankBefore, bankAfter: player.timeBank }));
-      this._humanClock = null;
-      this._publishHumanClock();
-      if (pending.kind === "draw") this._expectedDraw = null;
-      else this._expectedClaim = null;
-      this._pending = null;
-      const applied = {};
-      for (const key of ["action", "card", "otherCards"]) if (payload?.[key] != null) applied[key] = payload[key];
-      const act = pending.kind === "claim" ? this.claimName(applied.action) : this.drawName(applied.action);
-      const cards = [applied.card, ...applied.otherCards || []].filter((value) => value != null).map((value) => this.cardName(value)).join(" ");
-      this.note("human", act + (cards ? " " + cards : "") + " time used " + (time.elapsedMs / 1e3).toFixed(1) + "s time bank " + Math.round(player.timeBank * 10) / 10 + "s");
-      this._record([pending.kind === "draw" ? "d" : "c", applied, player.timeBank]);
-      pending.resolve(payload || {});
-    }
-    _armHumanTimer(pending) {
-      if (!this._humanClock?.ready) return;
-      const time = this.humanTime();
-      this.note("clock", JSON.stringify({ event: "arm", ...time, deadline: Date.now() + time.timeoutMs }), true);
-      pending.timer = setTimeout(() => {
-        if (this._pending !== pending || !this.humanPresent) return;
-        const payload = this.timeoutHumanAction(pending.kind);
-        this.note("timeout", "window#" + time.id + " server timeout, executing default action");
-        this.resolveHumanPending(pending, payload, "server-timeout");
-        this._timedOut = { kind: pending.kind, payload, id: time.id };
-      }, time.timeoutMs);
+      return __privateGet(this, _decision).resolveHumanPending(pending, payload, source);
     }
     waitHuman(kind) {
-      if (!this._humanClock) this._openHumanClock(kind);
-      const replayed = this._replayNext(kind === "draw" ? "d" : "c");
-      if (replayed) {
-        this._humanClock = null;
-        this._publishHumanClock();
-        if (kind === "draw") this._expectedDraw = null;
-        else this._expectedClaim = null;
-        this.players[0].timeBank = replayed[2];
-        this._record(replayed);
-        return Promise.resolve({ ...replayed[1] });
-      }
-      return new Promise((resolve) => {
-        const pending = { kind, resolve, timer: null };
-        this._pending = pending;
-        const buffered = kind === "draw" ? this._bufferedDraw : this._bufferedClaim;
-        this.note("clock", JSON.stringify({ event: "wait", ...this.humanTime(), buffered: buffered != null }), true);
-        if (buffered != null) {
-          if (kind === "draw") this._bufferedDraw = null;
-          else this._bufferedClaim = null;
-          this.note("clock", JSON.stringify({ event: "consume-buffer", ...this.humanTime() }), true);
-          this.resolveHumanPending(pending, buffered);
-          return;
-        }
-        if (this.autoHuman) {
-          const payload = this.automaticHumanAction(kind) || this.timeoutHumanAction(kind);
-          queueMicrotask(() => this.resolveHumanPending(pending, payload, "autoplay"));
-          return;
-        }
-        if (this.humanPresent) {
-          this._armHumanTimer(pending);
-          this._queueAutomatic(pending);
-        }
-      });
+      return __privateGet(this, _decision).waitHuman(kind);
     }
     /** Run the client-authorized auto action (tsumogiri / no-call) for a pending human wait, if one still applies. */
     _queueAutomatic(pending) {
-      if (!this.automaticHumanAction(pending.kind)) return;
-      queueMicrotask(() => {
-        if (this._pending !== pending || !this.humanPresent) return;
-        const automatic = this.automaticHumanAction(pending.kind);
-        if (automatic) this.resolveHumanPending(pending, automatic, "client-setting");
-      });
-    }
-    /**
-     * The client's countdown can still be running when the server times the window out (the two clocks start at
-     * different moments). Its late request is then rejected and the client keeps the buttons up. A late request that
-     * matches what the server already did (Pass, or the same auto discard) is acknowledged as a no-op: no state change,
-     * no time charge, no humanLog entry. Anything else (a late Pon, Ron or a different discard) still fails.
-     * The receipt lives until the next window of the same kind opens.
-     */
-    ackTimedOut(kind, payload) {
-      const done = this._timedOut;
-      if (!done || done.kind !== kind || (kind === "draw" ? this._expectedDraw : this._expectedClaim)) return false;
-      if (Number(payload?.action ?? PlayAction.Normal) !== done.payload.action) return false;
-      const accepted = kind === "claim" ? done.payload.action === PlayAction.Guo : Number(payload?.card) === done.payload.card;
-      if (accepted) this.note("clock", JSON.stringify({ event: "late-ack", id: done.id, kind }));
-      return accepted;
+      return __privateGet(this, _decision)._queueAutomatic(pending);
     }
     submitDraw(payload) {
-      if (this.ackTimedOut("draw", payload)) return Result.Succ;
-      if (!this.humanPresent) return Result.Fail_InvalidSequence;
-      const result = this.validateTurnPayload(payload);
-      if (result !== Result.Succ) return result;
-      this._freezeHumanClock();
-      this._expectedDraw = null;
-      this._processing = true;
-      if (this._pending && this._pending.kind === "draw") {
-        this.resolveHumanPending(this._pending, payload || {});
-      } else {
-        this._bufferedDraw = payload || {};
-      }
-      return Result.Succ;
+      return __privateGet(this, _decision).submitDraw(payload);
     }
     submitClaim(payload) {
-      if (this.ackTimedOut("claim", payload)) return Result.Succ;
-      if (!this.humanPresent) return Result.Fail_InvalidSequence;
-      const result = this.validateClaimPayload(payload);
-      if (result !== Result.Succ) {
-        if (!this._expectedClaim && !this._acceptedClaim && !this.handEnded && !this.matchOver) this.resyncClaimWindow();
-        return result;
-      }
-      this._freezeHumanClock();
-      this._expectedClaim = null;
-      this._processing = true;
-      this._acceptedClaim = true;
-      if (this._pending && this._pending.kind === "claim") {
-        this.resolveHumanPending(this._pending, payload || {});
-      } else {
-        this._bufferedClaim = payload || {};
-      }
-      return Result.Succ;
+      return __privateGet(this, _decision).submitClaim(payload);
     }
     /** Tell the human's client that no claim window is open: it hides the buttons only on its own pass notice. */
     resyncClaimWindow() {
@@ -16774,20 +16934,7 @@
       this.emit(RiichiMsg.ENtfQiangCardEnd, this.buildQiangEnd(null, PlayAction.Guo, [], []));
     }
     cancelPending() {
-      this._acceptedClaim = false;
-      if (this._humanClock) this.note("clock", JSON.stringify({ event: "cancel", ...this.humanTime() }));
-      this._humanClock = null;
-      this._publishHumanClock();
-      this._expectedDraw = null;
-      this._expectedClaim = null;
-      this._timedOut = null;
-      this._bufferedDraw = null;
-      this._bufferedClaim = null;
-      if (!this._pending) return;
-      if (this._pending.timer) clearTimeout(this._pending.timer);
-      const resolve = this._pending.resolve;
-      this._pending = null;
-      resolve({});
+      return __privateGet(this, _decision).cancelPending();
     }
     /** Record for reload recovery, in the form accepted back as opts.replayLog. */
     matchRecord() {
@@ -16810,7 +16957,7 @@
         }))
       };
     }
-  };
+  }, _decision = new WeakMap(), _a);
   function mulberry32(a) {
     return function() {
       a |= 0;

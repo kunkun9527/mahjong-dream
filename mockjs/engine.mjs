@@ -1,4 +1,6 @@
 import { offeredClaims, canDiscardAfterCall, chiChoices, kuikaeKinds, clockwiseDistance, compareDiscardClaims, fourKanAbort, fourFirstWinds } from './riichi_action_rules.mjs';
+import { DecisionWindow } from './decision-window.mjs';
+export { SERVER_REDUNDANT_TIMEOUT } from './decision-window.mjs';
 import { tileId, decodeId, toRiichi, doraFromIndicator, buildWall, shuffle, tileName } from './tiles.mjs';
 import { tileIndex, indexToTileId, countsOf, shantenOfCounts, waitsOfCounts, discardOptionsOfCounts } from './shanten.mjs';
 import { normalizeAiLevel, resolveStyle, chooseDiscardByPolicy, shouldFoldHand, claimPolicy, riichiPolicy, createDecisionBudget } from './riichi_ai_policy.mjs';
@@ -22,17 +24,25 @@ const sha256Hex = (text) => bytesToHex(sha256(utf8ToBytes(text)));
 
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 var WIND_NAME = { 1: "E", 2: "S", 3: "W", 4: "N" };
-/** Extra seconds the server waits past the player's own clock (base + bank). The client counts `defaultMinTimeout +
- *  leftTimer` and then sends its own timeout; without this allowance the server discards (or passes) at the same instant
- *  the client's clock ends, so a click at the visible deadline always arrives after the window closed.
- *  This allowance stays server-side only: the client renders `defaultMinTimeout − ServerRedundantTimeOut` as the base
- *  countdown but switches to the bank when the *announced* base ends, so announcing it would leave a visible stall. */
-export var SERVER_REDUNDANT_TIMEOUT = 3;
+
 var kindOf2 = (id) => {
   const d = decodeId(id);
   return d.suit * 10 + d.rank;
 };
 var GameEngine = class {
+  #decision;
+  get _pending() { return this.#decision._pending; }
+  get _humanClock() { return this.#decision._humanClock; }
+  get _expectedDraw() { return this.#decision._expectedDraw; }
+  get _expectedClaim() { return this.#decision._expectedClaim; }
+  get _bufferedDraw() { return this.#decision._bufferedDraw; }
+  get _bufferedClaim() { return this.#decision._bufferedClaim; }
+  get _timedOut() { return this.#decision._timedOut; }
+  get _acceptedClaim() { return this.#decision._acceptedClaim; }
+  get humanPresent() { return this.#decision.humanPresent; }
+  // Compatibility for existing diagnostics and tests that install expected-window fixtures.
+  set _expectedDraw(value) { this.#decision._expectedDraw = value; }
+  set _expectedClaim(value) { this.#decision._expectedClaim = value; }
   constructor(opts = {}) {
     const {
       players = 4,
@@ -83,17 +93,9 @@ var GameEngine = class {
     this.dealerSeat = this.startDealer;
     this.scores = null;
     this.xunNum = 0;
-    this._pending = null;
-    this._humanClock = null;
-    this._windowId = 0;
     this._processing = false; // Action-in-progress flag (prevents duplicate-packet replay)
-    this._expectedDraw = null;
-    this._expectedClaim = null;
     this._nextCantPlays = null;
-    this._bufferedDraw = null;
-    this._bufferedClaim = null;
     // Receipt of the last human window the server closed by timeout: { kind, payload }. See ackTimedOut().
-    this._timedOut = null;
     this._prepareWaiter = null;
     this.matchOver = false;
     this.finished = false;
@@ -117,8 +119,32 @@ var GameEngine = class {
     this._liveSpeed = this.speed;
     if (this.replaying) this.speed = 0;
     this.onReplayDone = opts.onReplayDone || null;
-    // false while the player is disconnected: the AI keeps playing, but human waits have no timeout (the table freezes on the player's turn).
-    this.humanPresent = opts.humanPresent !== false;
+    const engine = this;
+    this.#decision = new DecisionWindow({
+      get autoHuman() { return engine.autoHuman; },
+      get deferHumanClock() { return engine.deferHumanClock; },
+      get finished() { return engine.finished; },
+      get handEnded() { return engine.handEnded; },
+      get matchOver() { return engine.matchOver; },
+      get replaying() { return engine.replaying; },
+      get baseTime() { return engine.baseTime; },
+      get extraTime() { return engine.extraTime; },
+      seat: (i) => this.players?.[i],
+      isAiSeat: (p) => this.isAiSeat(p),
+      setProcessing: (active) => { this._processing = active; },
+      note: (...args) => this.note(...args),
+      publishClock: (clock) => this.onHumanClock?.(clock),
+      replayNext: (kind) => this._replayNext(kind),
+      record: (entry) => this._record(entry),
+      claimName: (action) => this.claimName(action),
+      drawName: (action) => this.drawName(action),
+      cardName: (card) => this.cardName(card),
+      automaticHumanAction: (kind) => this.automaticHumanAction(kind),
+      timeoutHumanAction: (kind) => this.timeoutHumanAction(kind),
+      validateTurnPayload: (payload) => this.validateTurnPayload(payload),
+      validateClaimPayload: (payload) => this.validateClaimPayload(payload),
+      resyncClaimWindow: () => this.resyncClaimWindow(),
+    }, opts.humanPresent !== false);
   }
   _record(entry) {
     this.humanLog.push(entry);
@@ -130,13 +156,8 @@ var GameEngine = class {
     const next = this._replay?.[0];
     if (next && next[0] === kind) return this._replay.shift();
     if (next) this.log && this.log(`[riichi] record replay diverged: expected ${next[0]}, got ${kind}, continuing from current state`);
-    const saved = this._replayClock;
-    const clock = this._humanClock;
-    // Reuse elapsed time only on the exact still-open window of a clean replay.
-    if (!next && clock && saved?.id === clock.id && saved.kind === clock.kind &&
-        Number.isFinite(saved.elapsedMs) && saved.elapsedMs > 0) {
-      clock.elapsedMs = Math.min(saved.elapsedMs, (clock.base + clock.bank + SERVER_REDUNDANT_TIMEOUT) * 1000);
-    }
+    // Only a clean replay can recover the exact previous window's elapsed time.
+    this.#decision.restoreElapsed(this._replayClock, !!next);
     this.replaying = false;
     this._replay = null;
     this._replayClock = null;
@@ -146,77 +167,22 @@ var GameEngine = class {
   }
   /** Hosts gate only real disconnection and unfinished recovery, never page visibility. */
   setHumanPresent(present) {
-    present = !!present;
-    if (this.humanPresent === present) return;
-    this.humanPresent = present;
-    const pending = this._pending;
-    if (!present) {
-      this._freezeHumanClock();
-      if (pending?.timer) { clearTimeout(pending.timer); pending.timer = null; }
-    } else {
-      if (this._humanClock?.ready && this._humanClock.runningSince == null && !this._bufferedDraw && !this._bufferedClaim) {
-        this._humanClock.runningSince = performance.now();
-      }
-      if (pending && !pending.timer && !this.autoHuman) {
-        this._armHumanTimer(pending);
-        this._queueAutomatic(pending);
-      }
-    }
-    this._publishHumanClock();
-    this.note("clock", JSON.stringify({ event: present ? "resume" : "pause", ...this.humanTime() }));
+    return this.#decision.setHumanPresent(present);
   }
-  _openHumanClock(kind, base = this.baseTime) {
-    this._humanClock = {
-      id: ++this._windowId, kind, base,
-      bank: Number.isFinite(this.players[0].timeBank) ? this.players[0].timeBank : this.extraTime,
-      ready: !this.deferHumanClock || this.autoHuman,
-      elapsedMs: 0, runningSince: this.humanPresent && (!this.deferHumanClock || this.autoHuman) ? performance.now() : null,
-    };
-    this._publishHumanClock();
-    this.note("clock", JSON.stringify({ event: "open", ...this.humanTime() }), true);
-  }
+
   /** The native HUD, not the network announcement, defines when this decision is playable. */
   markHumanReady(id) {
-    const clock = this._humanClock;
-    if (!clock || clock.id !== id || clock.ready || !this.humanPresent || this.finished || this.replaying) return false;
-    clock.ready = true;
-    clock.runningSince = performance.now();
-    this._publishHumanClock();
-    if (this._pending && !this._pending.timer) this._armHumanTimer(this._pending);
-    this.note("clock", JSON.stringify({ event: "playable", ...this.humanTime() }), true);
-    return true;
+    return this.#decision.markHumanReady(id);
   }
-  _freezeHumanClock() {
-    const clock = this._humanClock;
-    if (clock?.runningSince != null) {
-      clock.elapsedMs += performance.now() - clock.runningSince;
-      clock.runningSince = null;
-      this._publishHumanClock();
-    }
-  }
+
   /** Millisecond projection for the host bridge; no network grace or rounded wire values. */
   humanClockState() {
-    const clock = this._humanClock;
-    if (!clock) return null;
-    const time = this.humanTime();
-    const baseMs = Math.max(0, clock.base * 1000 - time.elapsedMs);
-    const totalMs = Math.max(0, (clock.base + clock.bank) * 1000 - time.elapsedMs);
-    return { id: clock.id, baseMs, extraMs: totalMs - baseMs, running: clock.runningSince != null };
+    return this.#decision.humanClockState();
   }
-  _publishHumanClock() {
-    if (this.onHumanClock) this.onHumanClock(this.humanClockState());
-  }
+
   /** Use a monotonic elapsed time for notices, deadlines, bank accounting and reload; wire seconds round up. */
   humanTime() {
-    const c = this._humanClock;
-    if (!c) return { defaultMinTimeout: this.baseTime, leftTimer: Math.ceil(this.players?.[0]?.timeBank ?? this.extraTime) };
-    const elapsedMs = c.elapsedMs + (c.runningSince == null ? 0 : performance.now() - c.runningSince);
-    const elapsed = elapsedMs / 1000;
-    const baseLeft = Math.max(0, c.base - elapsed);
-    const bankLeft = Math.max(0, c.bank - Math.max(0, elapsed - c.base));
-    return { id: c.id, kind: c.kind, elapsedMs, bankLeft,
-      defaultMinTimeout: Math.ceil(baseLeft), leftTimer: Math.ceil(bankLeft),
-      timeoutMs: Math.max(0, (c.base + c.bank + SERVER_REDUNDANT_TIMEOUT) * 1000 - elapsedMs) };
+    return this.#decision.humanTime();
   }
   uidOf(seat) {
     return this.uids[seat];
@@ -299,11 +265,8 @@ var GameEngine = class {
   }
   // ================= One hand =================
   async runHand() {
-    this._acceptedClaim = false;
     this.handEnded = false;
-    this._expectedDraw = null;
-    this._expectedClaim = null;
-    this._timedOut = null;
+    this.#decision.startHand();
     this._nextCantPlays = null;
     this.xunNum = 0;
     this.kanCount = 0;
@@ -527,15 +490,7 @@ var GameEngine = class {
     await this.awaitTurn(seat, true);
   }
   expectDraw(seat, drew, actions, cantPlays = [], base = this.baseTime) {
-    this._acceptedClaim = false;
-    if (this.autoHuman || !this.players[seat]?.isHuman) {
-      this._expectedDraw = null;
-      return;
-    }
-    this._processing = false;
-    if (this._timedOut?.kind === "draw") this._timedOut = null;
-    this._expectedDraw = { seat, drew, actions: actions.slice(), cantPlays: cantPlays.slice() };
-    this._openHumanClock("draw", base);
+    return this.#decision.expectDraw(seat, drew, actions, cantPlays, base);
   }
   validateTurnPayload(payload, expected = this._expectedDraw) {
     if (!expected || !this.players?.[expected.seat]) return Result.Fail_InvalidSequence;
@@ -572,16 +527,7 @@ var GameEngine = class {
     return Result.Succ;
   }
   expectClaim(seat, discarderSeat, card, actions) {
-    this._acceptedClaim = false;
-    if (this.autoHuman || !this.players[seat]?.isHuman || !actions?.length) {
-      this._expectedClaim = null;
-      return;
-    }
-    this._processing = false;
-    if (this._timedOut?.kind === "claim") this._timedOut = null;
-    this._expectedClaim = { seat, discarderSeat, card, actions: actions.slice() };
-    this._openHumanClock("claim");
-    this.note("claim", `open call window P${seat} can call[${actions.map((act) => this.claimName(act)).join("/")}] from P${discarderSeat}'s ${this.cardName(card)}`);
+    return this.#decision.expectClaim(seat, discarderSeat, card, actions);
   }
   validateClaimPayload(payload, expected = this._expectedClaim) {
     if (!expected || !this.players?.[expected.seat]) return Result.Fail_InvalidSequence;
@@ -656,7 +602,7 @@ var GameEngine = class {
       action = payload.action != null ? payload.action : PlayAction.Normal;
       card = payload.card != null ? payload.card : p.drawnTile;
     } else {
-      this._expectedDraw = null;
+      this.#decision.clearExpectedDraw();
       const d = this.aiTurn(seat, drew, can, cantPlays);
       action = d.action;
       card = d.card;
@@ -968,8 +914,7 @@ var GameEngine = class {
     if (result !== Result.Succ) return result;
 
     this._processing = true;
-    this._bufferedDraw = null;
-    this._bufferedClaim = null;
+    this.#decision.clearBuffered();
     if (action === PlayAction.Hu) {
       await this.winTsumo(seat);
       return Result.Succ;
@@ -1100,7 +1045,7 @@ var GameEngine = class {
         this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(0, PlayAction.Guo, []));
       }
     } else {
-      this._expectedClaim = null;
+      this.#decision.clearExpectedClaim();
     }
     for (let seat = 0; seat < this.playersN; seat++) {
       if (seat === 0 && (humanHandled || !this.isAiSeat(this.players[0]))) continue;
@@ -1214,7 +1159,7 @@ var GameEngine = class {
     );
     if (validation !== Result.Succ) return validation;
     this._processing = true; // During a call: packets arriving in this window are treated as duplicates and dropped
-    this._bufferedDraw = null; this._bufferedClaim = null; // Clear the leftover buffer of the previous action (prevents duplicate-packet replay)
+    this.#decision.clearBuffered(); // Clear the leftover buffer of the previous action (prevents duplicate-packet replay)
     this.note("meld", `P${seat} ${this.claimName(action)} P${discarderSeat}'s ${this.cardName(card)} hand[${otherCards.map((tile) => this.cardName(tile)).join(" ")}]`);
     const donor = this.players[discarderSeat];
     if (action === PlayAction.Hu) {
@@ -1287,7 +1232,7 @@ var GameEngine = class {
       if (payload?.action === PlayAction.Hu) claims.push({ seat: 0 });
       else this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(0, PlayAction.Guo, []));
     } else {
-      this._expectedClaim = null;
+      this.#decision.clearExpectedClaim();
     }
     for (let seat = 0; seat < this.playersN; seat++) {
       if (seat === 0 && (humanHandled || !this.isAiSeat(this.players[0]))) continue;
@@ -1502,17 +1447,7 @@ var GameEngine = class {
   async endHand(res) {
     if (this.handEnded) return;
     this.handEnded = true;
-    // An abort (nine-terminal draw / four-kan abort / …) can end the hand while the human's window is still armed. Drop that wait silently:
-    // its timer must not fire into the next hand, or it would charge the bank for time the player never got to use.
-    if (this._pending?.timer) clearTimeout(this._pending.timer);
-    if (this._humanClock) this.note("clock", JSON.stringify({ event: "hand-end", ...this.humanTime() }));
-    this._humanClock = null;
-    this._publishHumanClock();
-    this._pending = null;
-    this._bufferedDraw = null;
-    this._bufferedClaim = null;
-    this._expectedDraw = null;
-    this._expectedClaim = null;
+    this.#decision.finishHand();
     const n = this.playersN;
     const scores = this.players.map((p) => p.score);
     let dealerContinues = false;
@@ -2155,137 +2090,21 @@ var GameEngine = class {
     return { action: PlayAction.Normal, card: this.bestDiscard(player, { forbiddenKinds }).discardId };
   }
   resolveHumanPending(pending, payload, source = "client") {
-    if (this._pending !== pending) return;
-    if (pending.timer) clearTimeout(pending.timer);
-    this._freezeHumanClock();
-    const time = this.humanTime();
-    const player = this.players[0];
-    const bankBefore = player.timeBank;
-    player.timeBank = time.bankLeft;
-    if (source === "client" && payload?.isTimeout) source = "client-timeout";
-    this.note("clock", JSON.stringify({ event: "resolve", ...time, source, bankBefore, bankAfter: player.timeBank }));
-    this._humanClock = null;
-    this._publishHumanClock();
-    if (pending.kind === "draw") this._expectedDraw = null;
-    else this._expectedClaim = null;
-    this._pending = null;
-    const applied = {};
-    for (const key of ["action", "card", "otherCards"]) if (payload?.[key] != null) applied[key] = payload[key];
-    const act = pending.kind === "claim" ? this.claimName(applied.action) : this.drawName(applied.action);
-    const cards = [applied.card, ...(applied.otherCards || [])].filter((value) => value != null).map((value) => this.cardName(value)).join(" ");
-    this.note("human", act + (cards ? " " + cards : "") + " time used " + (time.elapsedMs / 1000).toFixed(1) + "s time bank " + Math.round(player.timeBank * 10) / 10 + "s");
-    this._record([pending.kind === "draw" ? "d" : "c", applied, player.timeBank]);
-    pending.resolve(payload || {});
+    return this.#decision.resolveHumanPending(pending, payload, source);
   }
-  _armHumanTimer(pending) {
-    if (!this._humanClock?.ready) return;
-    const time = this.humanTime();
-    this.note("clock", JSON.stringify({ event: "arm", ...time, deadline: Date.now() + time.timeoutMs }), true);
-    pending.timer = setTimeout(() => {
-      if (this._pending !== pending || !this.humanPresent) return;
-      const payload = this.timeoutHumanAction(pending.kind);
-      this.note("timeout", "window#" + time.id + " server timeout, executing default action");
-      this.resolveHumanPending(pending, payload, "server-timeout");
-      this._timedOut = { kind: pending.kind, payload, id: time.id };
-    }, time.timeoutMs);
-  }
+
   waitHuman(kind) {
-    if (!this._humanClock) this._openHumanClock(kind);
-    const replayed = this._replayNext(kind === "draw" ? "d" : "c");
-    if (replayed) {
-      this._humanClock = null;
-      this._publishHumanClock();
-      if (kind === "draw") this._expectedDraw = null;
-      else this._expectedClaim = null;
-      this.players[0].timeBank = replayed[2];
-      this._record(replayed);
-      return Promise.resolve({ ...replayed[1] });
-    }
-    return new Promise((resolve) => {
-      const pending = { kind, resolve, timer: null };
-      this._pending = pending;
-      const buffered = kind === "draw" ? this._bufferedDraw : this._bufferedClaim;
-      this.note("clock", JSON.stringify({ event: "wait", ...this.humanTime(), buffered: buffered != null }), true);
-      if (buffered != null) {
-        if (kind === "draw") this._bufferedDraw = null;
-        else this._bufferedClaim = null;
-        this.note("clock", JSON.stringify({ event: "consume-buffer", ...this.humanTime() }), true);
-        this.resolveHumanPending(pending, buffered);
-        return;
-      }
-      if (this.autoHuman) {
-        const payload = this.automaticHumanAction(kind) || this.timeoutHumanAction(kind);
-        queueMicrotask(() => this.resolveHumanPending(pending, payload, "autoplay"));
-        return;
-      }
-      if (this.humanPresent) {
-        this._armHumanTimer(pending);
-        this._queueAutomatic(pending);
-      }
-    });
+    return this.#decision.waitHuman(kind);
   }
   /** Run the client-authorized auto action (tsumogiri / no-call) for a pending human wait, if one still applies. */
   _queueAutomatic(pending) {
-    if (!this.automaticHumanAction(pending.kind)) return;
-    // The client may cancel the no-call before the microtask runs, or clear the old authorization after reconnecting.
-    // In that case keep the original deadline and wait for the human; do not keep executing the captured stale auto-action.
-    queueMicrotask(() => {
-      if (this._pending !== pending || !this.humanPresent) return;
-      const automatic = this.automaticHumanAction(pending.kind);
-      if (automatic) this.resolveHumanPending(pending, automatic, "client-setting");
-    });
-  }
-  /**
-   * The client's countdown can still be running when the server times the window out (the two clocks start at
-   * different moments). Its late request is then rejected and the client keeps the buttons up. A late request that
-   * matches what the server already did (Pass, or the same auto discard) is acknowledged as a no-op: no state change,
-   * no time charge, no humanLog entry. Anything else (a late Pon, Ron or a different discard) still fails.
-   * The receipt lives until the next window of the same kind opens.
-   */
-  ackTimedOut(kind, payload) {
-    const done = this._timedOut;
-    if (!done || done.kind !== kind || (kind === "draw" ? this._expectedDraw : this._expectedClaim)) return false;
-    if (Number(payload?.action ?? PlayAction.Normal) !== done.payload.action) return false;
-    const accepted = kind === "claim" ? done.payload.action === PlayAction.Guo : Number(payload?.card) === done.payload.card;
-    if (accepted) this.note("clock", JSON.stringify({ event: "late-ack", id: done.id, kind }));
-    return accepted;
+    return this.#decision._queueAutomatic(pending);
   }
   submitDraw(payload) {
-    if (this.ackTimedOut("draw", payload)) return Result.Succ;
-    if (!this.humanPresent) return Result.Fail_InvalidSequence;
-    const result = this.validateTurnPayload(payload);
-    if (result !== Result.Succ) return result;
-    this._freezeHumanClock();
-    this._expectedDraw = null;
-    this._processing = true;
-    if (this._pending && this._pending.kind === "draw") {
-      this.resolveHumanPending(this._pending, payload || {});
-    } else {
-      this._bufferedDraw = payload || {};
-    }
-    return Result.Succ;
+    return this.#decision.submitDraw(payload);
   }
   submitClaim(payload) {
-    if (this.ackTimedOut("claim", payload)) return Result.Succ;
-    if (!this.humanPresent) return Result.Fail_InvalidSequence;
-    const result = this.validateClaimPayload(payload);
-    if (result !== Result.Succ) {
-      // A claim arriving with no window open means the client still believes it is choosing: its button presses would
-      // keep being swallowed there. Push the authoritative close (pass + empty end) so it drops them and resumes.
-      if (!this._expectedClaim && !this._acceptedClaim && !this.handEnded && !this.matchOver) this.resyncClaimWindow();
-      return result;
-    }
-    this._freezeHumanClock();
-    this._expectedClaim = null;
-    this._processing = true;
-    // An accepted claim is still in flight; a duplicate must not send an empty close before the actual result.
-    this._acceptedClaim = true;
-    if (this._pending && this._pending.kind === "claim") {
-      this.resolveHumanPending(this._pending, payload || {});
-    } else {
-      this._bufferedClaim = payload || {};
-    }
-    return Result.Succ;
+    return this.#decision.submitClaim(payload);
   }
   /** Tell the human's client that no claim window is open: it hides the buttons only on its own pass notice. */
   resyncClaimWindow() {
@@ -2293,20 +2112,7 @@ var GameEngine = class {
     this.emit(RiichiMsg.ENtfQiangCardEnd, this.buildQiangEnd(null, PlayAction.Guo, [], []));
   }
   cancelPending() {
-    this._acceptedClaim = false;
-    if (this._humanClock) this.note("clock", JSON.stringify({ event: "cancel", ...this.humanTime() }));
-    this._humanClock = null;
-    this._publishHumanClock();
-    this._expectedDraw = null;
-    this._expectedClaim = null;
-    this._timedOut = null;
-    this._bufferedDraw = null;
-    this._bufferedClaim = null;
-    if (!this._pending) return;
-    if (this._pending.timer) clearTimeout(this._pending.timer);
-    const resolve = this._pending.resolve;
-    this._pending = null;
-    resolve({});
+    return this.#decision.cancelPending();
   }
   /** Record for reload recovery, in the form accepted back as opts.replayLog. */
   matchRecord() {
