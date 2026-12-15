@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { pipeline } from 'node:stream/promises';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -203,13 +204,13 @@ async function sendStatic(request, response) {
       'Content-Length': end - start + 1,
     });
     if (request.method === 'HEAD') response.end();
-    else fs.createReadStream(file, { start, end }).pipe(response);
+    else await pipeline(fs.createReadStream(file, { start, end }), response);
     return;
   }
 
   response.writeHead(200, { ...headers, 'Content-Length': stat.size });
   if (request.method === 'HEAD') response.end();
-  else fs.createReadStream(file).pipe(response);
+  else await pipeline(fs.createReadStream(file), response);
 }
 
 // Static hosting serves host-mode.js as-is ('browser'); this service answers it so the page uses /ws and /api/profile instead.
@@ -309,7 +310,9 @@ const server = http.createServer((request, response) => {
     return;
   }
   void sendStatic(request, response).catch((error) => {
+    if (error.code === 'ERR_STREAM_PREMATURE_CLOSE' && response.destroyed) return;
     console.error('[local] Static file error:', error);
+    if (response.destroyed) return;
     if (!response.headersSent) response.writeHead(500);
     response.end();
   });

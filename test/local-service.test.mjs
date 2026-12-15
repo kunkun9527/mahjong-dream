@@ -398,3 +398,29 @@ test('late close callback from the previous Node lease cannot suspend the replac
   try { assert.equal((await current).attached, true); }
   finally { next.close(); }
 });
+
+test('a static stream read error after stat fails only the affected response', { timeout: 10_000 }, async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mj-read-'));
+  const hook = `
+    import fs from 'node:fs';
+    import { Readable } from 'node:stream';
+    const open = fs.createReadStream;
+    fs.createReadStream = (file, options) => {
+      if (!file.endsWith('README.md')) return open(file, options);
+      return new Readable({ read() { this.destroy(new Error('injected read error')); } });
+    };
+  `;
+  const { child, url } = await startService(directory, {
+    NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(hook).toString('base64'),
+  });
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  t.after(async () => {
+    if (child.exitCode == null && child.signalCode == null) child.kill('SIGTERM');
+    await exited;
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+  for (const headers of [{}, { Range: 'bytes=0-9' }]) {
+    await assert.rejects(async () => (await fetch(url + 'README.md', { headers })).arrayBuffer());
+    assert.equal((await fetch(url, { method: 'HEAD' })).status, 200);
+  }
+});
