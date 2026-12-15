@@ -415,3 +415,24 @@ test('human North pull is labeled as North rather than discard in the decision l
   assert.equal((await decision).action, PlayAction.BaBei);
   assert.match(lines.join('\n'), /\[human\].*north N time used/);
 });
+
+test('decision diagnostics distinguish draw choices from a discard without changing the recorded choice', async () => {
+  const lines = [];
+  const session = new RiichiSession({ players: 4, speed: 0, seed: 17,
+    log: (line) => lines.push(line), onFrame: () => {} });
+  const engine = session.ensureEngine();
+  await flush();
+  session.stop();
+  await flush();
+  engine.finished = false;
+  engine.handEnded = false;
+  for (const [action, label] of [[PlayAction.Normal, 'discard'], [PlayAction.Hu, 'tsumo'],
+    [PlayAction.AnGang, 'closed kan'], [PlayAction.PengGang, 'added kan'],
+    [PlayAction.Riichi, 'riichi'], [PlayAction.JiuZhongJiuLiuJu, 'nine terminals']]) {
+    engine.expectDraw(0, true, [action]);
+    const decision = engine.waitHuman('draw');
+    engine.resolveHumanPending(engine._pending, { action, card: 441 });
+    assert.equal((await decision).action, action);
+    assert.ok(lines.at(-1).includes(label + ' N time used'), lines.at(-1));
+  }
+});

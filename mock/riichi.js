@@ -14757,6 +14757,24 @@
       if (action === PlayAction.Guo) return "pass";
       return action === PlayAction.Hu ? "ron" : action === PlayAction.MingGang ? "open kan" : action === PlayAction.Peng ? "pon" : action === PlayAction.Chi ? "chi" : "action" + action;
     }
+    drawName(action) {
+      switch (action) {
+        case PlayAction.AnGang:
+          return "closed kan";
+        case PlayAction.PengGang:
+          return "added kan";
+        case PlayAction.Riichi:
+          return "riichi";
+        case PlayAction.Hu:
+          return "tsumo";
+        case PlayAction.JiuZhongJiuLiuJu:
+          return "nine terminals";
+        case PlayAction.BaBei:
+          return "north";
+        default:
+          return "discard";
+      }
+    }
     winText(win) {
       return win ? `${win.han || 0}han ${win.fu || 0}fu${win.name ? " " + win.name : ""}` : "?";
     }
@@ -16591,7 +16609,7 @@
       this._pending = null;
       const applied = {};
       for (const key of ["action", "card", "otherCards"]) if (payload?.[key] != null) applied[key] = payload[key];
-      const act = pending.kind === "claim" ? applied.action === PlayAction.Guo ? "pass" : this.claimName(applied.action) : applied.action === PlayAction.BaBei ? "north" : "discard";
+      const act = pending.kind === "claim" ? this.claimName(applied.action) : this.drawName(applied.action);
       const cards = [applied.card, ...applied.otherCards || []].filter((value) => value != null).map((value) => this.cardName(value)).join(" ");
       this.note("human", act + (cards ? " " + cards : "") + " time used " + (time.elapsedMs / 1e3).toFixed(1) + "s time bank " + Math.round(player.timeBank * 10) / 10 + "s");
       this._record([pending.kind === "draw" ? "d" : "c", applied, player.timeBank]);
