@@ -350,3 +350,19 @@ test('advanced search: no partially priced wait on exhaustion between red and pl
   assert.equal(search.tenpaiProfile(hand), null);
   assert.equal(search.state.exhausted, true);
 });
+
+test('riichi: a formal tenpai whose last wait is publicly exhausted cannot justify a stick', () => {
+  // A closed 46s waits only on 5s. The engine can legally offer formal riichi;
+  // public evidence is sufficient for a policy to keep its 1,000 points instead.
+  const hand = [311, 321, 331, 111, 121, 131, 112, 122, 132, 191, 192, 341, 361, 471];
+  const engine = makeEngine([makePlayer(0, hand), makePlayer(1), makePlayer(2), makePlayer(3)]);
+  engine.players[1].discards = [351, 352, 353];
+  engine.doraIndicators = [354];
+  const choices = engine.formalTenpaiDiscards(engine.players[0]);
+  assert.deepEqual(choices, [47]);
+  for (const level of ['basic', 'intermediate', 'advanced']) {
+    assert.equal(riichiPolicy(engine, 0, choices, level), null);
+  }
+  engine.doraIndicators = [454];
+  assert.ok(riichiPolicy(engine, 0, choices, 'advanced'), 'last available physical copy still counts');
+});

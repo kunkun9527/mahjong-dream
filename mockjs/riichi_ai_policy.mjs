@@ -922,6 +922,9 @@ function riichiPolicy(engine, seat, discardKinds, level = 'intermediate', budget
       }
     }
     if (!complete) break;
+    // Formal tenpai may still collect noten payments. But when every copy
+    // is visible, riichi locks the hand for no possible winning draw or ron.
+    if (!ukeire) continue;
     const candidate = {
       card,
       ukeire,

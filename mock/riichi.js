@@ -13799,6 +13799,7 @@
         }
       }
       if (!complete) break;
+      if (!ukeire) continue;
       const candidate = {
         card,
         ukeire,
