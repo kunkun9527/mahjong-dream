@@ -1,0 +1,360 @@
+Mahjong Dream diagnostics; host=browser
+
+[page]
+2026-12-15T16:36:03.255Z [log] [mock] DT39 refresh point corrected (startup): key=2 weekly  refreshTime 8/2/2026, 6:00:00 PM -> 12/20/2026, 5:00:00 PM  (DT39 v21522)
+2026-12-15T16:36:03.256Z [log] [mock] DT39 refresh point corrected (startup): key=1 daily  refreshTime 7/31/2026, 6:00:00 PM -> 12/16/2026, 5:00:00 PM  (DT39 v21522)
+2026-12-15T16:36:03.305Z [log] [riichi] New round players=3 seed=1602056437 maxHands=64
+2026-12-15T16:36:04.696Z [log] [riichi] match record replay complete
+2026-12-15T16:36:04.696Z [log] [hand] S1-2 hand start, dealer P2 scores[20200,15100,69700] riichi sticks 0 dora 3p wall 90
+2026-12-15T16:36:04.698Z [log] [discard] S1-2 P2 discard 2s wall 49 can call none
+2026-12-15T16:36:04.701Z [log] [discard] S1-2 P0 discard W wall 47 can call none
+2026-12-15T16:36:04.702Z [log] [discard] S1-2 P1 discard W wall 46 can call none
+2026-12-15T16:36:04.703Z [log] [discard] S1-2 P2 discard 1p wall 45 can call none
+2026-12-15T16:36:04.705Z [log] [discard] S1-2 P0 discard 1m wall 44 can call none
+2026-12-15T16:36:04.706Z [log] [discard] S1-2 P1 discard 9m wall 43 can call none
+2026-12-15T16:36:04.708Z [log] [discard] S1-2 P2 discard R wall 42 can call none
+2026-12-15T16:36:04.712Z [log] [discard] S1-2 P0 discard Wh wall 41 can call none
+2026-12-15T16:36:04.715Z [log] [discard] S1-2 P1 discard 1m wall 40 can call none
+2026-12-15T16:36:04.716Z [log] [discard] S1-2 P2 discard Wh(tsumogiri) wall 39 can call none
+2026-12-15T16:36:04.720Z [log] [discard] S1-2 P0 discard E(tsumogiri) wall 38 can call none
+2026-12-15T16:36:04.727Z [log] [discard] S1-2 P1 discard 8s wall 37 can call none
+2026-12-15T16:36:04.728Z [log] [discard] S1-2 P2 discard E wall 36 can call none
+2026-12-15T16:36:04.733Z [log] [discard] S1-2 P0 discard G(tsumogiri) wall 35 can call P2:pon
+2026-12-15T16:36:04.733Z [log] [meld] S1-2 P2 pon P0's G hand[G G]
+2026-12-15T16:36:04.734Z [log] [discard] S1-2 P2 discard W wall 35 can call none
+2026-12-15T16:36:04.738Z [log] [discard] S1-2 P0 discard 3p wall 34 can call none
+2026-12-15T16:36:04.759Z [log] [discard] S1-2 P1 discard 8p wall 33 can call none
+2026-12-15T16:36:04.762Z [log] [discard] S1-2 P2 discard 9s wall 31 can call none
+2026-12-15T16:36:04.770Z [log] [discard] S1-2 P0 discard 8s wall 30 can call none
+2026-12-15T16:36:04.782Z [log] [discard] S1-2 P1 discard 7p wall 29 can call P0:pon
+2026-12-15T16:36:04.784Z [log] [discard] S1-2 P2 discard 6s wall 28 can call none
+2026-12-15T16:36:04.787Z [log] [discard] S1-2 P0 discard E(tsumogiri) wall 27 can call none
+2026-12-15T16:36:04.793Z [log] [riichi] S1-2 P1 riichi discard 3s score 14100
+2026-12-15T16:36:04.793Z [log] [discard] S1-2 P1 discard 3s(riichi) wall 26 can call none
+2026-12-15T16:36:04.794Z [log] [discard] S1-2 P2 discard 8p wall 25 can call none
+2026-12-15T16:36:04.798Z [log] [discard] S1-2 P0 discard E(tsumogiri) wall 24 can call none
+2026-12-15T16:36:04.800Z [log] [discard] S1-2 P1 discard 2s(tsumogiri) wall 23 can call none
+2026-12-15T16:36:04.802Z [log] [discard] S1-2 P2 discard 2p wall 22 can call none
+2026-12-15T16:36:04.809Z [log] [discard] S1-2 P0 discard 2p wall 21 can call none
+2026-12-15T16:36:04.812Z [log] [discard] S1-2 P1 discard 6s(tsumogiri) wall 20 can call none
+2026-12-15T16:36:04.814Z [log] [discard] S1-2 P2 discard Wh(tsumogiri) wall 19 can call none
+2026-12-15T16:36:04.818Z [log] [discard] S1-2 P0 discard 2s wall 18 can call none
+2026-12-15T16:36:04.824Z [log] [discard] S1-2 P1 discard 2p(tsumogiri) wall 17 can call none
+2026-12-15T16:36:04.826Z [log] [discard] S1-2 P2 discard 5s wall 16 can call none
+2026-12-15T16:36:04.827Z [log] [discard] S1-2 P0 discard 1m(tsumogiri) wall 15 can call none
+2026-12-15T16:36:04.838Z [log] [discard] S1-2 P1 discard 8p(tsumogiri) wall 13 can call none
+2026-12-15T16:36:04.841Z [log] [discard] S1-2 P2 discard 2p wall 12 can call none
+2026-12-15T16:36:04.842Z [log] [discard] S1-2 P0 discard G(tsumogiri) wall 11 can call none
+2026-12-15T16:36:04.859Z [log] [win] S1-2 P1 tsumo 6p 4han 30fu
+2026-12-15T16:36:04.860Z [log] [hand] S1-2 end scores[18000,21500,65500] next hand S2-0 dealer P0
+2026-12-15T16:36:04.861Z [log] [hand] S2-0 hand start, dealer P0 scores[18000,21500,65500] riichi sticks 0 dora 1p wall 90
+2026-12-15T16:36:04.863Z [log] [discard] S2-0 P0 discard 9m wall 49 can call none
+2026-12-15T16:36:04.865Z [log] [discard] S2-0 P1 discard 9s wall 48 can call none
+2026-12-15T16:36:04.869Z [log] [discard] S2-0 P2 discard S wall 47 can call none
+2026-12-15T16:36:04.871Z [log] [discard] S2-0 P0 discard W(tsumogiri) wall 46 can call none
+2026-12-15T16:36:04.873Z [log] [discard] S2-0 P1 discard 1p wall 44 can call none
+2026-12-15T16:36:04.875Z [log] [discard] S2-0 P2 discard 9m wall 42 can call none
+2026-12-15T16:36:04.878Z [log] [discard] S2-0 P0 discard E wall 41 can call none
+2026-12-15T16:36:04.883Z [log] [discard] S2-0 P1 discard 9p wall 40 can call none
+2026-12-15T16:36:04.885Z [log] [discard] S2-0 P2 discard 1p wall 39 can call none
+2026-12-15T16:36:04.897Z [log] [discard] S2-0 P0 discard G wall 38 can call none
+2026-12-15T16:36:04.900Z [log] [discard] S2-0 P1 discard S(tsumogiri) wall 37 can call none
+2026-12-15T16:36:04.920Z [log] [discard] S2-0 P2 discard E wall 36 can call none
+2026-12-15T16:36:04.937Z [log] [discard] S2-0 P0 discard 9p(tsumogiri) wall 35 can call none
+2026-12-15T16:36:04.939Z [log] [discard] S2-0 P1 discard 9m(tsumogiri) wall 34 can call none
+2026-12-15T16:36:04.942Z [log] [discard] S2-0 P2 discard 5p wall 33 can call none
+2026-12-15T16:36:04.951Z [log] [discard] S2-0 P0 discard Wh(tsumogiri) wall 32 can call P2:pon
+2026-12-15T16:36:04.960Z [log] [meld] S2-0 P2 pon P0's Wh hand[Wh Wh]
+2026-12-15T16:36:04.968Z [log] [discard] S2-0 P2 discard S wall 32 can call none
+2026-12-15T16:36:04.978Z [log] [discard] S2-0 P0 discard G(tsumogiri) wall 31 can call none
+2026-12-15T16:36:04.980Z [log] [discard] S2-0 P1 discard 8s(tsumogiri) wall 30 can call none
+2026-12-15T16:36:04.992Z [log] [discard] S2-0 P2 discard 2p(tsumogiri) wall 29 can call none
+2026-12-15T16:36:05.034Z [log] [discard] S2-0 P0 discard R wall 28 can call none
+2026-12-15T16:36:05.035Z [log] [discard] S2-0 P1 discard 7p wall 27 can call none
+2026-12-15T16:36:05.044Z [log] [discard] S2-0 P2 discard 6s wall 26 can call none
+2026-12-15T16:36:05.064Z [log] [discard] S2-0 P0 discard R(tsumogiri) wall 25 can call none
+2026-12-15T16:36:05.066Z [log] [discard] S2-0 P1 discard 3s wall 24 can call P2:pon
+2026-12-15T16:36:05.077Z [log] [discard] S2-0 P2 discard 7s(tsumogiri) wall 23 can call P1:pon
+2026-12-15T16:36:05.082Z [log] [riichi] S2-0 P0 riichi discard 6p score 17000
+2026-12-15T16:36:05.082Z [log] [discard] S2-0 P0 discard 6p(riichi) wall 22 can call none
+2026-12-15T16:36:05.090Z [log] [discard] S2-0 P1 discard 6p wall 21 can call none
+2026-12-15T16:36:05.099Z [log] [discard] S2-0 P2 discard S(tsumogiri) wall 20 can call none
+2026-12-15T16:36:05.104Z [log] [discard] S2-0 P0 discard W(tsumogiri) wall 19 can call none
+2026-12-15T16:36:05.111Z [log] [discard] S2-0 P1 discard 1m wall 18 can call none
+2026-12-15T16:36:05.122Z [log] [discard] S2-0 P2 discard 9p wall 17 can call none
+2026-12-15T16:36:05.129Z [log] [discard] S2-0 P0 discard Wh(tsumogiri) wall 16 can call none
+2026-12-15T16:36:05.138Z [log] [discard] S2-0 P1 discard E wall 15 can call none
+2026-12-15T16:36:05.146Z [log] [discard] S2-0 P2 discard 1m(tsumogiri) wall 14 can call none
+2026-12-15T16:36:05.153Z [log] [discard] S2-0 P0 discard 5s(tsumogiri) wall 13 can call none
+2026-12-15T16:36:05.165Z [log] [discard] S2-0 P1 discard 2s wall 12 can call none
+2026-12-15T16:36:05.172Z [log] [discard] S2-0 P2 discard 5s wall 11 can call none
+2026-12-15T16:36:05.177Z [log] [discard] S2-0 P0 discard 6p(tsumogiri) wall 10 can call none
+2026-12-15T16:36:05.184Z [log] [discard] S2-0 P1 discard 9p wall 9 can call none
+2026-12-15T16:36:05.190Z [log] [discard] S2-0 P2 discard 8p wall 8 can call none
+2026-12-15T16:36:05.198Z [log] [discard] S2-0 P0 discard 1m(tsumogiri) wall 7 can call none
+2026-12-15T16:36:05.205Z [log] [discard] S2-0 P1 discard 1m(tsumogiri) wall 6 can call none
+2026-12-15T16:36:05.214Z [log] [discard] S2-0 P2 discard 8s(tsumogiri) wall 5 can call none
+2026-12-15T16:36:05.219Z [log] [discard] S2-0 P0 discard R(tsumogiri) wall 4 can call none
+2026-12-15T16:36:05.227Z [log] [discard] S2-0 P1 discard 8s wall 3 can call none
+2026-12-15T16:36:05.234Z [log] [discard] S2-0 P2 discard 5s(tsumogiri) wall 2 can call none
+2026-12-15T16:36:05.239Z [log] [discard] S2-0 P0 discard R(tsumogiri) wall 1 can call none
+2026-12-15T16:36:05.245Z [log] [discard] S2-0 P1 discard 5p wall 0 can call none
+2026-12-15T16:36:05.248Z [log] [draw] S2-0 exhaustive draw tenpai[P0] wall 0
+2026-12-15T16:36:05.248Z [log] [hand] S2-0 end scores[19000,20500,64500] next hand S2-1 dealer P0
+2026-12-15T16:36:05.249Z [log] [hand] S2-1 hand start, dealer P0 scores[19000,20500,64500] riichi sticks 1 dora 6p wall 90
+2026-12-15T16:36:05.251Z [log] [discard] S2-1 P0 discard 1m wall 50 can call none
+2026-12-15T16:36:05.254Z [log] [discard] S2-1 P1 discard G wall 48 can call none
+2026-12-15T16:36:05.255Z [log] [discard] S2-1 P2 discard R wall 47 can call none
+2026-12-15T16:36:05.260Z [log] [discard] S2-1 P0 discard G wall 46 can call none
+2026-12-15T16:36:05.262Z [log] [discard] S2-1 P1 discard R wall 45 can call none
+2026-12-15T16:36:05.263Z [log] [discard] S2-1 P2 discard S wall 44 can call P1:pon
+2026-12-15T16:36:05.264Z [log] [meld] S2-1 P1 pon P2's S hand[S S]
+2026-12-15T16:36:05.266Z [log] [discard] S2-1 P1 discard 1m wall 44 can call none
+2026-12-15T16:36:05.267Z [log] [discard] S2-1 P2 discard W wall 43 can call P1:pon
+2026-12-15T16:36:05.271Z [log] [meld] S2-1 P1 pon P2's W hand[W W]
+2026-12-15T16:36:05.274Z [log] [discard] S2-1 P1 discard 5s wall 43 can call none
+2026-12-15T16:36:05.278Z [log] [discard] S2-1 P2 discard 9m wall 42 can call none
+2026-12-15T16:36:05.294Z [log] [discard] S2-1 P0 discard 9p wall 41 can call none
+2026-12-15T16:36:05.298Z [log] [discard] S2-1 P1 discard 3s wall 40 can call P0:pon
+2026-12-15T16:36:05.306Z [log] [discard] S2-1 P2 discard 9s wall 39 can call none
+2026-12-15T16:36:05.341Z [log] [discard] S2-1 P0 discard 1s wall 38 can call none
+2026-12-15T16:36:05.345Z [log] [discard] S2-1 P1 discard 7s(tsumogiri) wall 36 can call P0:pon
+2026-12-15T16:36:05.361Z [log] [discard] S2-1 P2 discard 1p(tsumogiri) wall 35 can call none
+2026-12-15T16:36:05.370Z [log] [discard] S2-1 P0 discard 1p(tsumogiri) wall 34 can call none
+2026-12-15T16:36:05.373Z [log] [discard] S2-1 P1 discard R(tsumogiri) wall 33 can call none
+2026-12-15T16:36:05.376Z [log] [discard] S2-1 P2 discard 1m(tsumogiri) wall 32 can call none
+2026-12-15T16:36:05.385Z [log] [discard] S2-1 P0 discard R(tsumogiri) wall 31 can call none
+2026-12-15T16:36:05.389Z [log] [discard] S2-1 P1 discard 4s(tsumogiri) wall 30 can call P0:pon
+2026-12-15T16:36:05.396Z [log] [discard] S2-1 P2 discard 9m(tsumogiri) wall 29 can call none
+2026-12-15T16:36:05.421Z [log] [discard] S2-1 P0 discard 7s wall 28 can call none
+2026-12-15T16:36:05.427Z [log] [discard] S2-1 P1 discard E wall 27 can call P0:pon
+2026-12-15T16:36:05.442Z [log] [meld] S2-1 P0 pon P1's E hand[E E]
+2026-12-15T16:36:05.457Z [log] [discard] S2-1 P0 discard 3s wall 27 can call none
+2026-12-15T16:36:05.465Z [log] [discard] S2-1 P1 discard W(tsumogiri) wall 26 can call none
+2026-12-15T16:36:05.474Z [log] [discard] S2-1 P2 discard 7s wall 25 can call none
+2026-12-15T16:36:05.489Z [log] [discard] S2-1 P0 discard 9p(tsumogiri) wall 24 can call none
+2026-12-15T16:36:05.507Z [log] [discard] S2-1 P1 discard 2s(tsumogiri) wall 23 can call none
+2026-12-15T16:36:05.510Z [log] [discard] S2-1 P2 discard G(tsumogiri) wall 22 can call none
+2026-12-15T16:36:05.514Z [log] [win] S2-1 P0 tsumo 8s 2han 30fu
+2026-12-15T16:36:05.515Z [log] [hand] S2-1 end scores[22200,19400,63400] next hand S2-2 dealer P0
+2026-12-15T16:36:05.515Z [log] [hand] S2-2 hand start, dealer P0 scores[22200,19400,63400] riichi sticks 0 dora E wall 90
+2026-12-15T16:36:05.518Z [log] [discard] S2-2 P0 discard E wall 50 can call none
+2026-12-15T16:36:05.521Z [log] [discard] S2-2 P1 discard Wh wall 49 can call none
+2026-12-15T16:36:05.523Z [log] [discard] S2-2 P2 discard 1p wall 47 can call none
+2026-12-15T16:36:05.526Z [log] [discard] S2-2 P0 discard R(tsumogiri) wall 46 can call none
+2026-12-15T16:36:05.531Z [log] [discard] S2-2 P1 discard W wall 45 can call P2:pon
+2026-12-15T16:36:05.532Z [log] [meld] S2-2 P2 pon P1's W hand[W W]
+2026-12-15T16:36:05.534Z [log] [discard] S2-2 P2 discard 1m wall 45 can call none
+2026-12-15T16:36:05.537Z [log] [discard] S2-2 P0 discard 1m wall 44 can call none
+2026-12-15T16:36:05.553Z [log] [discard] S2-2 P1 discard G wall 43 can call none
+2026-12-15T16:36:05.557Z [log] [discard] S2-2 P2 discard 8s wall 42 can call none
+2026-12-15T16:36:05.563Z [log] [discard] S2-2 P0 discard G wall 41 can call none
+2026-12-15T16:36:05.586Z [log] [discard] S2-2 P1 discard 3p wall 40 can call none
+2026-12-15T16:36:05.590Z [log] [discard] S2-2 P2 discard 7p wall 39 can call none
+2026-12-15T16:36:05.593Z [log] [riichi] S2-2 P0 riichi discard 4s score 21200
+2026-12-15T16:36:05.593Z [log] [discard] S2-2 P0 discard 4s(riichi) wall 38 can call none
+2026-12-15T16:36:05.616Z [log] [discard] S2-2 P1 discard 2p wall 37 can call P0:ron
+2026-12-15T16:36:05.617Z [log] [win] S2-2 P0 ron P1's 2p P0:3han 50fu
+2026-12-15T16:36:05.618Z [log] [hand] S2-2 end scores[32200,9400,63400] next hand S2-3 dealer P0
+2026-12-15T16:36:05.619Z [log] [hand] S2-3 hand start, dealer P0 scores[32200,9400,63400] riichi sticks 0 dora 5p wall 90
+2026-12-15T16:36:05.620Z [log] [discard] S2-3 P0 discard W wall 50 can call none
+2026-12-15T16:36:05.621Z [log] [discard] S2-3 P1 discard 9s wall 49 can call none
+2026-12-15T16:36:05.622Z [log] [discard] S2-3 P2 discard 1p wall 48 can call none
+2026-12-15T16:36:05.625Z [log] [discard] S2-3 P0 discard E wall 47 can call none
+2026-12-15T16:36:05.626Z [log] [discard] S2-3 P1 discard W wall 46 can call none
+2026-12-15T16:36:05.628Z [log] [discard] S2-3 P2 discard W wall 45 can call none
+2026-12-15T16:36:05.630Z [log] [discard] S2-3 P0 discard E(tsumogiri) wall 44 can call none
+2026-12-15T16:36:05.631Z [log] [discard] S2-3 P1 discard 1p wall 43 can call none
+2026-12-15T16:36:05.633Z [log] [discard] S2-3 P2 discard Wh wall 42 can call none
+2026-12-15T16:36:05.635Z [log] [discard] S2-3 P0 discard E(tsumogiri) wall 41 can call none
+2026-12-15T16:36:05.636Z [log] [discard] S2-3 P1 discard Wh wall 40 can call none
+2026-12-15T16:36:05.640Z [log] [discard] S2-3 P2 discard 6p wall 39 can call none
+2026-12-15T16:36:05.654Z [log] [discard] S2-3 P0 discard R wall 38 can call none
+2026-12-15T16:36:05.655Z [log] [discard] S2-3 P1 discard 1m wall 37 can call none
+2026-12-15T16:36:05.659Z [log] [discard] S2-3 P2 discard W wall 36 can call none
+2026-12-15T16:36:05.663Z [log] [discard] S2-3 P0 discard 1m(tsumogiri) wall 35 can call none
+2026-12-15T16:36:05.663Z [log] [discard] S2-3 P1 discard E(tsumogiri) wall 34 can call none
+2026-12-15T16:36:05.667Z [log] [discard] S2-3 P2 discard R wall 33 can call none
+2026-12-15T16:36:05.687Z [log] [discard] S2-3 P0 discard 3p wall 32 can call none
+2026-12-15T16:36:05.688Z [log] [discard] S2-3 P1 discard G wall 31 can call P0:pon
+2026-12-15T16:36:05.702Z [log] [meld] S2-3 P0 pon P1's G hand[G G]
+2026-12-15T16:36:05.717Z [log] [discard] S2-3 P0 discard 7s wall 31 can call none
+2026-12-15T16:36:05.720Z [log] [discard] S2-3 P1 discard R wall 30 can call none
+2026-12-15T16:36:05.725Z [log] [riichi] S2-3 P2 riichi discard 2p score 62400
+2026-12-15T16:36:05.725Z [log] [discard] S2-3 P2 discard 2p(riichi) wall 29 can call none
+2026-12-15T16:36:05.732Z [log] [discard] S2-3 P0 discard 9p(tsumogiri) wall 28 can call none
+2026-12-15T16:36:05.735Z [log] [discard] S2-3 P1 discard 9m wall 27 can call none
+2026-12-15T16:36:05.739Z [log] [discard] S2-3 P2 discard 7s(tsumogiri) wall 26 can call none
+2026-12-15T16:36:05.746Z [log] [discard] S2-3 P0 discard S(tsumogiri) wall 25 can call none
+2026-12-15T16:36:05.750Z [log] [discard] S2-3 P1 discard 9m wall 24 can call none
+2026-12-15T16:36:05.754Z [log] [discard] S2-3 P2 discard 1p(tsumogiri) wall 23 can call none
+2026-12-15T16:36:05.762Z [log] [discard] S2-3 P0 discard 1m(tsumogiri) wall 22 can call none
+2026-12-15T16:36:05.765Z [log] [discard] S2-3 P1 discard 9p wall 21 can call none
+2026-12-15T16:36:05.768Z [log] [discard] S2-3 P2 discard 8p(tsumogiri) wall 20 can call P1:pon
+2026-12-15T16:36:05.787Z [log] [discard] S2-3 P0 discard 8s wall 19 can call none
+2026-12-15T16:36:05.791Z [log] [discard] S2-3 P1 discard 9p wall 18 can call none
+2026-12-15T16:36:05.793Z [log] [discard] S2-3 P2 discard Wh(tsumogiri) wall 17 can call none
+2026-12-15T16:36:05.800Z [log] [discard] S2-3 P0 discard 2p(tsumogiri) wall 16 can call none
+2026-12-15T16:36:05.810Z [log] [discard] S2-3 P1 discard 7s wall 12 can call none
+2026-12-15T16:36:05.812Z [log] [discard] S2-3 P2 discard 3p(tsumogiri) wall 11 can call none
+2026-12-15T16:36:05.817Z [log] [discard] S2-3 P0 discard R(tsumogiri) wall 10 can call none
+2026-12-15T16:36:05.845Z [log] [discard] S2-3 P1 discard 8s wall 9 can call none
+2026-12-15T16:36:05.850Z [log] [discard] S2-3 P2 discard 4s(tsumogiri) wall 8 can call none
+2026-12-15T16:36:05.853Z [log] [win] S2-3 P0 tsumo 7p 4han 30fu
+2026-12-15T16:36:05.853Z [log] [hand] S2-3 end scores[41600,5200,58200] next hand S2-4 dealer P0
+2026-12-15T16:36:05.854Z [log] [hand] S2-4 hand start, dealer P0 scores[41600,5200,58200] riichi sticks 0 dora 2s wall 90
+2026-12-15T16:36:05.855Z [log] [discard] S2-4 P0 discard 1m wall 50 can call none
+2026-12-15T16:36:05.857Z [log] [discard] S2-4 P1 discard 9s wall 48 can call none
+2026-12-15T16:36:05.858Z [log] [discard] S2-4 P2 discard 1m wall 47 can call none
+2026-12-15T16:36:05.859Z [log] [discard] S2-4 P0 discard S(tsumogiri) wall 46 can call none
+2026-12-15T16:36:05.860Z [log] [discard] S2-4 P1 discard 9m wall 45 can call none
+2026-12-15T16:36:05.862Z [log] [discard] S2-4 P2 discard 7p wall 44 can call none
+2026-12-15T16:36:05.863Z [log] [discard] S2-4 P0 discard 1m(tsumogiri) wall 43 can call none
+2026-12-15T16:36:05.864Z [log] [discard] S2-4 P1 discard R wall 42 can call none
+2026-12-15T16:36:05.865Z [log] [discard] S2-4 P2 discard R(tsumogiri) wall 41 can call none
+2026-12-15T16:36:05.866Z [log] [discard] S2-4 P0 discard 9m(tsumogiri) wall 40 can call none
+2026-12-15T16:36:05.868Z [log] [discard] S2-4 P1 discard 1p wall 39 can call P2:pon
+2026-12-15T16:36:05.869Z [log] [discard] S2-4 P2 discard 9m wall 38 can call none
+2026-12-15T16:36:05.870Z [log] [discard] S2-4 P0 discard R wall 37 can call none
+2026-12-15T16:36:05.876Z [log] [discard] S2-4 P1 discard S wall 36 can call none
+2026-12-15T16:36:05.879Z [log] [discard] S2-4 P2 discard 9s wall 35 can call none
+2026-12-15T16:36:05.880Z [log] [discard] S2-4 P0 discard 9s wall 34 can call none
+2026-12-15T16:36:05.882Z [log] [discard] S2-4 P1 discard Wh(tsumogiri) wall 33 can call none
+2026-12-15T16:36:05.883Z [log] [discard] S2-4 P2 discard 7p(tsumogiri) wall 32 can call none
+2026-12-15T16:36:05.885Z [log] [discard] S2-4 P0 discard Wh wall 31 can call none
+2026-12-15T16:36:05.890Z [log] [discard] S2-4 P1 discard 7p wall 30 can call none
+2026-12-15T16:36:05.900Z [log] [discard] S2-4 P2 discard E wall 29 can call none
+2026-12-15T16:36:05.903Z [log] [discard] S2-4 P0 discard 6p wall 26 can call none
+2026-12-15T16:36:05.918Z [log] [discard] S2-4 P1 discard 9s(tsumogiri) wall 25 can call none
+2026-12-15T16:36:05.927Z [log] [discard] S2-4 P2 discard Wh(tsumogiri) wall 24 can call none
+2026-12-15T16:36:05.929Z [log] [discard] S2-4 P0 discard 9m(tsumogiri) wall 23 can call none
+2026-12-15T16:36:05.945Z [log] [discard] S2-4 P1 discard 2s wall 22 can call none
+2026-12-15T16:36:05.963Z [log] [discard] S2-4 P2 discard 1s wall 21 can call none
+2026-12-15T16:36:05.967Z [log] [discard] S2-4 P0 discard 5s wall 20 can call none
+2026-12-15T16:36:05.976Z [log] [discard] S2-4 P1 discard 8p(tsumogiri) wall 19 can call none
+2026-12-15T16:36:05.989Z [log] [discard] S2-4 P2 discard 9p(tsumogiri) wall 18 can call P0:pon
+2026-12-15T16:36:05.996Z [log] [discard] S2-4 P0 discard 2p wall 17 can call none
+2026-12-15T16:36:06.019Z [log] [discard] S2-4 P1 discard 2p wall 16 can call none
+2026-12-15T16:36:06.026Z [log] [riichi] S2-4 P2 riichi discard 6s score 57200
+2026-12-15T16:36:06.026Z [log] [discard] S2-4 P2 discard 6s(riichi) wall 15 can call P1:pon
+2026-12-15T16:36:06.034Z [log] [discard] S2-4 P0 discard 9p wall 14 can call none
+2026-12-15T16:36:06.040Z [log] [riichi] S2-4 P1 riichi discard 4p score 4200
+2026-12-15T16:36:06.040Z [log] [discard] S2-4 P1 discard 4p(riichi) wall 13 can call P2:ron
+2026-12-15T16:36:06.041Z [log] [win] S2-4 P2 ron P1's 4p P2:6han 60fu 跳満
+2026-12-15T16:36:06.042Z [log] [local] Match finished: 3-player hanchan, place 2, rank PT +0, coins +100
+2026-12-15T16:36:06.043Z [log] [hand] S2-4 end scores[41600,-7600,71000] match over next hand S3-0 dealer P1
+2026-12-15T16:36:06.048Z [log] [paipu] saved aypqzsieguqpyh9ybtwlmxoxb7rv hands=11 bytes=64069
+2026-12-15T16:36:06.048Z [log] [riichi] match over, engine stopped; waiting for client 20102 (match closed) or 20403 (re-match)
+2026-12-15T16:36:06.048Z [log] [local] You were away for more than 5 minutes, so the AI finished your last match: 2nd place, +0 PT, +100 coins.
+2026-12-15T16:36:06.996Z [log] [clock-bridge] ready host=browser build=0d6b04dfe140c028
+2026-12-15T16:36:08.236Z [warn] The referenced script (Unknown) on this Behaviour is missing!
+
+2026-12-15T16:36:08.238Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-15T16:36:08.238Z [error] A scripted object (script unknown or not yet loaded) has a different serialization layout when loading. (Read 40 bytes but expected 328 bytes)
+Did you #ifdef UNITY_EDITOR a section of your serialized properties in any of your scripts?
+
+2026-12-15T16:36:09.112Z [error] [SRDebugger] Error loading trigger prefab
+
+2026-12-15T16:36:09.174Z [warn] Manual synchronization of Unity Application.persistentDataPath via JS_FileSystem_Sync() is deprecated and will be later removed in a future Unity version. The persistent data directory will be automatically synchronized instead on file modification. Pass config.autoSyncPersistentDataPath = true; to configuration in createUnityInstance() to opt in to the new behavior.
+2026-12-15T16:36:11.674Z [warn] The referenced script (MK.Glow.URP.MKGlow) on this Behaviour is missing!
+
+2026-12-15T16:36:11.675Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-15T16:36:11.675Z [warn] The referenced script (MK.Glow.URP.MKGlow) on this Behaviour is missing!
+
+2026-12-15T16:36:11.675Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-15T16:36:11.719Z [log] [offline] game WS connected in-page backend
+2026-12-15T16:36:11.954Z [log] [request] {"mid":20001,"name":"KGameServerLoginRequest","seq":2,"bytes":672,"result":"handled","replies":[20002]}
+2026-12-15T16:36:12.117Z [log] [request] {"mid":100141,"name":"KclientLobbyQueryUserDataRequest","seq":3,"bytes":309,"result":"handled","replies":[100142]}
+2026-12-15T16:36:12.258Z [log] [request] {"mid":100141,"name":"KclientLobbyQueryUserDataRequest","seq":4,"bytes":309,"result":"handled","replies":[100142]}
+2026-12-15T16:36:12.260Z [log] [request] {"mid":21401,"name":"KgetAwardsCompetitionRequest","seq":5,"bytes":29,"result":"handled","replies":[21402]}
+2026-12-15T16:36:13.637Z [log] [request] {"mid":21401,"name":"KgetAwardsCompetitionRequest","seq":7,"bytes":29,"result":"handled","replies":[21402]}
+2026-12-15T16:36:16.988Z [log] [mock] DT39 refresh point corrected (startup): key=2 weekly  refreshTime 8/2/2026, 6:00:00 PM -> 12/20/2026, 5:00:00 PM  (DT39 v21522)
+2026-12-15T16:36:16.988Z [log] [mock] DT39 refresh point corrected (startup): key=1 daily  refreshTime 7/31/2026, 6:00:00 PM -> 12/16/2026, 5:00:00 PM  (DT39 v21522)
+2026-12-15T16:36:18.149Z [log] [clock-bridge] ready host=browser build=0d6b04dfe140c028
+2026-12-15T16:36:19.264Z [warn] The referenced script (Unknown) on this Behaviour is missing!
+
+2026-12-15T16:36:19.265Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-15T16:36:19.266Z [error] A scripted object (script unknown or not yet loaded) has a different serialization layout when loading. (Read 40 bytes but expected 328 bytes)
+Did you #ifdef UNITY_EDITOR a section of your serialized properties in any of your scripts?
+
+2026-12-15T16:36:19.895Z [error] [SRDebugger] Error loading trigger prefab
+
+2026-12-15T16:36:19.935Z [warn] Manual synchronization of Unity Application.persistentDataPath via JS_FileSystem_Sync() is deprecated and will be later removed in a future Unity version. The persistent data directory will be automatically synchronized instead on file modification. Pass config.autoSyncPersistentDataPath = true; to configuration in createUnityInstance() to opt in to the new behavior.
+2026-12-15T16:36:25.377Z [warn] The referenced script (MK.Glow.URP.MKGlow) on this Behaviour is missing!
+
+2026-12-15T16:36:25.377Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-15T16:36:25.377Z [warn] The referenced script (MK.Glow.URP.MKGlow) on this Behaviour is missing!
+
+2026-12-15T16:36:25.377Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-15T16:36:25.572Z [log] [offline] game WS connected in-page backend
+2026-12-15T16:36:25.701Z [log] [request] {"mid":20001,"name":"KGameServerLoginRequest","seq":2,"bytes":672,"result":"handled","replies":[20002]}
+2026-12-15T16:36:25.851Z [log] [request] {"mid":100141,"name":"KclientLobbyQueryUserDataRequest","seq":3,"bytes":309,"result":"handled","replies":[100142]}
+2026-12-15T16:36:25.852Z [log] [request] {"mid":21401,"name":"KgetAwardsCompetitionRequest","seq":4,"bytes":29,"result":"handled","replies":[21402]}
+2026-12-15T16:36:27.076Z [log] [request] {"mid":21401,"name":"KgetAwardsCompetitionRequest","seq":6,"bytes":29,"result":"handled","replies":[21402]}
+2026-12-15T16:36:30.545Z [log] [request] {"mid":100903,"name":"KtaskClientEventRequest","seq":7,"bytes":45,"result":"handled","replies":[100904]}
+2026-12-15T16:36:32.195Z [log] [request] {"mid":20403,"name":"KgameServerRankingMatchRequest","seq":9,"bytes":44,"result":"handled","replies":[20404]}
+2026-12-15T16:36:33.908Z [log] [riichi] New round players=3 seed=3842091992 maxHands=64
+2026-12-15T16:36:34.367Z [log] [client] <- ReqPrepare
+2026-12-15T16:36:34.368Z [log] [request] {"mid":20018,"name":"kGameServerLogicData","seq":10,"bytes":33,"result":"handled","replies":[]}
+2026-12-15T16:36:34.398Z [log] [hand] E1-0 hand start, dealer P1 scores[35000,35000,35000] riichi sticks 0 dora 9p wall 90
+2026-12-15T16:36:35.813Z [warn] No mesh data available for mesh Cylinder002 on particle system Particle System (1). Make sure Read/Write Enabled is set in the importer to work on the particle system renderer
+
+2026-12-15T16:36:36.379Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":12,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-15T16:36:36.380Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":13,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-15T16:36:37.319Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":14,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-15T16:36:38.136Z [log] [discard] E1-0 P1 discard W wall 49 can call none
+2026-12-15T16:36:39.972Z [log] [discard] E1-0 P2 discard G wall 48 can call none
+2026-12-15T16:36:43.793Z [log] [clock] E1-0 {"event":"resolve","id":1,"kind":"draw","elapsedMs":3037.899999976158,"bankLeft":20,"defaultMinTimeout":2,"leftTimer":20,"timeoutMs":24962.100000023842,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-15T16:36:43.794Z [log] [human] E1-0 discard 9m time used 3.0s time bank 20s
+2026-12-15T16:36:43.794Z [log] [client] <- ReqPlayCard action=0 card=9m timeout=0 -> 0
+2026-12-15T16:36:43.794Z [log] [request] {"mid":20018,"name":"kGameServerLogicData","seq":16,"bytes":39,"result":"handled","replies":[]}
+2026-12-15T16:36:43.810Z [log] [discard] E1-0 P0 discard 9m wall 47 can call P2:pon
+2026-12-15T16:36:45.641Z [log] [discard] E1-0 P1 discard 1m wall 46 can call none
+2026-12-15T16:36:47.466Z [log] [discard] E1-0 P2 discard W wall 45 can call none
+2026-12-15T16:36:49.270Z [log] [clock] E1-0 {"event":"resolve","id":2,"kind":"draw","elapsedMs":1014.9000000059605,"bankLeft":20,"defaultMinTimeout":4,"leftTimer":20,"timeoutMs":26985.09999999404,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-15T16:36:49.270Z [log] [human] E1-0 discard 1m time used 1.0s time bank 20s
+2026-12-15T16:36:49.270Z [log] [client] <- ReqPlayCard action=0 card=1m timeout=0 -> 0
+2026-12-15T16:36:49.270Z [log] [request] {"mid":20018,"name":"kGameServerLogicData","seq":18,"bytes":38,"result":"handled","replies":[]}
+2026-12-15T16:36:49.290Z [log] [discard] E1-0 P0 discard 1m(tsumogiri) wall 44 can call none
+2026-12-15T16:36:51.105Z [log] [discard] E1-0 P1 discard E wall 43 can call none
+2026-12-15T16:36:52.934Z [log] [discard] E1-0 P2 discard S wall 42 can call none
+2026-12-15T16:36:55.179Z [log] [clock] E1-0 {"event":"resolve","id":3,"kind":"draw","elapsedMs":1466.5999999940395,"bankLeft":20,"defaultMinTimeout":4,"leftTimer":20,"timeoutMs":26533.40000000596,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-15T16:36:55.180Z [log] [human] E1-0 discard R time used 1.5s time bank 20s
+2026-12-15T16:36:55.180Z [log] [client] <- ReqPlayCard action=0 card=R timeout=0 -> 0
+2026-12-15T16:36:55.180Z [log] [request] {"mid":20018,"name":"kGameServerLogicData","seq":20,"bytes":39,"result":"handled","replies":[]}
+2026-12-15T16:36:55.198Z [log] [discard] E1-0 P0 discard R wall 41 can call none
+2026-12-15T16:36:57.008Z [log] [discard] E1-0 P1 discard R wall 40 can call none
+2026-12-15T16:36:58.831Z [log] [discard] E1-0 P2 discard 1s wall 39 can call none
+2026-12-15T16:37:00.919Z [log] [clock] E1-0 {"event":"resolve","id":4,"kind":"draw","elapsedMs":1317.6000000238419,"bankLeft":20,"defaultMinTimeout":4,"leftTimer":20,"timeoutMs":26682.399999976158,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-15T16:37:00.920Z [log] [human] E1-0 discard 2s time used 1.3s time bank 20s
+2026-12-15T16:37:00.920Z [log] [client] <- ReqPlayCard action=0 card=2s timeout=0 -> 0
+2026-12-15T16:37:00.920Z [log] [request] {"mid":20018,"name":"kGameServerLogicData","seq":22,"bytes":39,"result":"handled","replies":[]}
+2026-12-15T16:37:00.936Z [log] [discard] E1-0 P0 discard 2s wall 38 can call none
+2026-12-15T16:37:00.964Z [log] [clock] E1-0 {"event":"pause","defaultMinTimeout":5,"leftTimer":20}
+2026-12-15T16:37:00.964Z [warn] [offline] WS error simulated network drop
+2026-12-15T16:37:00.965Z [log] [offline] WS closed {"code":1006,"reason":"","wasClean":false,"sent":27,"recv":69}
+2026-12-15T16:37:01.999Z [log] [mock] reconnect: session taken over, push paused, waiting for client 20162
+2026-12-15T16:37:02.010Z [log] [offline] game WS connected in-page backend
+2026-12-15T16:37:02.033Z [log] [request] {"mid":20001,"name":"KGameServerLoginRequest","seq":24,"bytes":710,"result":"handled","replies":[20002]}
+2026-12-15T16:37:02.061Z [log] [request] {"mid":100141,"name":"KclientLobbyQueryUserDataRequest","seq":25,"bytes":309,"result":"handled","replies":[100142]}
+2026-12-15T16:37:02.061Z [log] [resync] got 20162, time since WS restore 62ms, in progress=1
+2026-12-15T16:37:02.068Z [log] [reload] snapshot build succeeded frames=44
+2026-12-15T16:37:02.074Z [log] [clock-bridge] recovery started id=9641ae31-901c-4dbc-88ea-55df4ced4fff
+2026-12-15T16:37:02.074Z [log] [resync] waiting for client consume confirmation id=9641ae31-901c-4dbc-88ea-55df4ced4fff snapshot=true
+2026-12-15T16:37:02.074Z [log] [resync] match in progress, returning TableInfo, with position snapshot, only resending newer frames
+2026-12-15T16:37:02.074Z [log] [request] {"mid":20162,"name":"KGameServerOffline2OnlineRequest","seq":26,"bytes":309,"result":"handled","replies":[20163]}
+2026-12-15T16:37:02.074Z [log] [request] {"mid":21401,"name":"KgetAwardsCompetitionRequest","seq":27,"bytes":29,"result":"handled","replies":[21402]}
+2026-12-15T16:37:02.258Z [log] [resync] starting replay (dealt=true start=44/44 frames)
+2026-12-15T16:37:02.258Z [log] [resync] replay queued, history progress 44/44 frames, took 0ms, clock still frozen
+2026-12-15T16:37:02.258Z [log] [resync] replay delivered, waiting for client to finish id=9641ae31-901c-4dbc-88ea-55df4ced4fff counter=72
+2026-12-15T16:37:02.875Z [log] [discard] E1-0 P1 discard S wall 37 can call none
+2026-12-15T16:37:02.875Z [log] [resync] new frames waiting behind delivered batch counter=72
+2026-12-15T16:37:02.986Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":29,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-15T16:37:02.987Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":30,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-15T16:37:04.713Z [log] [discard] E1-0 P2 discard 3p wall 36 can call none
