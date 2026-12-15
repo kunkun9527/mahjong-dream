@@ -240,3 +240,23 @@ test('a virtual WebSocket disconnect on the static host also freezes the same hu
   session.updateHumanPresence();
   assert.equal(engine.humanPresent, false);
 });
+
+test('leaving or finishing a table cancels both recovery deadlines before returning to the lobby', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const exit of [20025, 20102]) {
+    for (const startedReplay of [false, true]) {
+      const session = mock.createSession();
+      t.after(() => session.destroy());
+      let closes = 0;
+      session.tableId = 1;
+      session.riichi = { engine: { setHumanPresent() {} }, matchOver: false, stop() {} };
+      session.resume({ ...socket(), close() { closes++; } });
+      if (startedReplay) session.beginClientSync(false);
+      mock.dispatch(session, P.W().v(2, exit).v(11, 1).bytes());
+      t.mock.timers.tick(30_000);
+      assert.equal(closes, 0, 'the previous table must not disconnect the lobby');
+      assert.equal(session._needsResync, false, 'the next table must not inherit the old freeze');
+      assert.equal(session._clientSync, null);
+    }
+  }
+});

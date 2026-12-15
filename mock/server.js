@@ -1119,6 +1119,15 @@
     if (this._clientSync) clearTimeout(this._clientSync.timer);
     this._clientSync = null;
   };
+  /** Leaving or replacing a table also retires its recovery gate and deadlines. */
+  Session.prototype.resetTableSync = function () {
+    this.cancelClientSync();
+    if (this._resyncTimer) { clearTimeout(this._resyncTimer); this._resyncTimer = null; }
+    this._needsResync = false;
+    this.replaying = false;
+    this._replayStarted = false;
+    this._tableClientId = null;
+  };
   Session.prototype.beginClientSync = function (reload) {
     this.cancelClientSync();
     var self = this, socket = this.socket;
@@ -1403,6 +1412,7 @@
       srm[1], srm[3], srm[4], sanma ? '3' : '4',
       oneRound ? '1-Round(' + oneRound.id + ')' : CONFIG.matchLength === 'hanchan' ? 'Hanchan' : 'East');
 
+    sess.resetTableSync();
     sess.tableId = 1;
     sess.seat = 0;
     clearMatchRecord(sess);
@@ -1584,7 +1594,8 @@
     if (sess.engineStartTimer) { clearTimeout(sess.engineStartTimer); sess.engineStartTimer = null; }
     sess.matchToken += 1;
     sess.tableId = 0; sess.seat = -1;
-    sess.table = null; sess.handFrames = []; sess.replaying = false; sess._replayStarted = false;
+    sess.table = null; sess.handFrames = [];
+    sess.resetTableSync();
     if (sess.riichi) { try { sess.riichi.stop(); } catch (e) {} sess.riichi = null; }
     return withChange(20026, takeWalletChanges(sess));
   };
@@ -1598,7 +1609,8 @@
     if (sess.engineStartTimer) { clearTimeout(sess.engineStartTimer); sess.engineStartTimer = null; }
     sess.matchToken += 1;
     sess.tableId = 0; sess.seat = -1;
-    sess.table = null; sess.handFrames = []; sess.replaying = false; sess._replayStarted = false;
+    sess.table = null; sess.handFrames = [];
+    sess.resetTableSync();
     if (sess.riichi) { try { sess.riichi.stop(); } catch (e) {} sess.riichi = null; }
     return withChange(20103, takeWalletChanges(sess), P.W().v(1, 0).bytes());
   };
