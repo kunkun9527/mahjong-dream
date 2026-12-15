@@ -1580,6 +1580,7 @@
 
   /** 20405 cancel matchmaking -> 20406 */
   HANDLERS[20405] = function (sess) {
+    if (sess.liveMatch()) return [[20406, new Uint8Array(0), 1, null]];
     log('  [match] matchmaking cancelled');
     if (sess.matchTimer) { clearTimeout(sess.matchTimer); sess.matchTimer = null; }
     if (sess.engineStartTimer) { clearTimeout(sess.engineStartTimer); sess.engineStartTimer = null; }

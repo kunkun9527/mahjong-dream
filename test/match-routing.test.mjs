@@ -160,3 +160,19 @@ test('brief consecutive profile queries respond normally and must not reset an o
     session.destroy();
   }
 });
+
+test('a delayed cancel-match request cannot clear an already live table', (t) => {
+  const session = mock.createSession();
+  t.after(() => session.destroy());
+  const game = { matchOver: false, stop() {} };
+  session.riichi = game;
+  session.tableId = 1;
+  session.table = { sanma: true };
+  session.seat = 0;
+  const replies = mock.dispatch(session, P.W().v(2, 20405).v(11, 52).bytes());
+  assert.equal(P.dict(replies[0])[2], 20406);
+  assert.equal(session.liveMatch(), true);
+  assert.equal(session.riichi, game);
+  assert.deepEqual(session.table, { sanma: true });
+  assert.equal(session.seat, 0);
+});
