@@ -156,3 +156,86 @@ test('a delayed Prepare cannot launch cold-page replay before table entry or run
   assert.equal(engine.humanPresent, false);
   assert.equal(s.ackClientSync(ends[0], current), true);
 });
+
+test('property: a stale lobby close cannot evict the parked table (including pre-open lobby sockets)', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await property({ seed: 0x6b5c5d, samples: 64,
+    generate: r => ({ count: int(r, 4) + 1, preOpen: r() < 0.5, lobbyFirst: r() < 0.5 }),
+    shrink: s => s.count > 1 ? [{ ...s, count: 1 }] : [],
+    check({ count, preOpen, lobbyFirst }) {
+      const playing = new mock.FakeWebSocket('ws://local/ws');
+      t.mock.timers.tick(1);
+      const s = playing._session;
+      const lobbies = Array.from({ length: count }, () => new mock.FakeWebSocket('ws://local/ws'));
+      try {
+        live(s);
+        if (!preOpen) t.mock.timers.tick(1);
+        if (!lobbyFirst) playing.close();
+        lobbies.forEach(lobby => lobby.close());
+        if (lobbyFirst) playing.close();
+        advance(t, 3);
+        const resumed = new mock.FakeWebSocket('ws://local/ws');
+        assert.equal(resumed._session, s);
+        t.mock.timers.tick(1);
+      } finally {
+        s.destroy();
+        lobbies.forEach(lobby => lobby._session.destroy());
+      }
+    },
+  });
+});
+
+test('property: each multi-frame virtual reply stops as soon as its callback leaves the socket', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await property({ seed: 0xacb1c1, samples: 64,
+    generate: r => ({ seq: int(r, 5000) + 1, enter: r() < 0.5, closeAt: int(r, 3) + 1 }),
+    shrink: s => s.seq > 1 ? [{ ...s, seq: 1 }] : [],
+    check({ seq, enter, closeAt }) {
+      const socket = new mock.FakeWebSocket('ws://local/ws');
+      const seen = [];
+      socket.binaryType = 'arraybuffer';
+      socket.onmessage = ({ data }) => {
+        seen.push(P.dict(new Uint8Array(data)));
+        if (seen.length === closeAt) socket.close();
+      };
+      try {
+        t.mock.timers.tick(1);
+        socket.send(request(enter ? 20009 : 20012, seq));
+        advance(t, 3);
+        const expected = enter ? [20010, 20011] : [20013, 20014];
+        assert.deepEqual(seen.map(frame => frame[2]), expected.slice(0, closeAt));
+        assert.equal(seen[0][11], seq);
+      } finally {
+        socket.close();
+        advance(t, 2);
+        socket._session.destroy();
+      }
+    },
+  });
+});
+
+test('property: cancel-match invalidates pending starts but cannot erase active tables', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await property({ seed: 0x03a6d7, samples: 64,
+    generate: r => ({ active: r() < 0.5, delay: int(r, 1500) + 1, seq: int(r, 1234) + 1 }),
+    shrink: s => s.delay > 1 ? [{ ...s, delay: 1 }] : [],
+    check({ active, delay, seq }) {
+      const s = mock.createSession(), current = ws();
+      try {
+        s.resume(current);
+        live(s);
+        if (!active) s.riichi = null;
+        const table = s.table, riichi = s.riichi;
+        let starts = 0;
+        s.engineStartTimer = setTimeout(() => { starts++; }, delay);
+        const [reply] = mock.dispatch(s, request(20405, seq)).map(frame => P.dict(frame));
+        assert.equal(reply[2], 20406);
+        assert.equal(reply[11], seq);
+        t.mock.timers.tick(delay);
+        assert.equal(starts, active ? 1 : 0);
+        assert.equal(s.table, active ? table : null);
+        assert.equal(s.riichi, riichi);
+      } finally { s.destroy(); }
+    },
+  });
+});
