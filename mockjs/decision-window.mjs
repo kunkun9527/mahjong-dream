@@ -112,7 +112,7 @@ export class DecisionWindow {
     return { id: clock.id, baseMs, extraMs: totalMs - baseMs, running: clock.runningSince != null };
   }
   _publishHumanClock() {
-    this.port.publishClock(this.humanClockState());
+    if (this.port.hasClockListener) this.port.publishClock(this.humanClockState());
   }
   humanTime() {
     const c = this._humanClock;

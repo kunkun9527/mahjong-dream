@@ -130,10 +130,10 @@ var GameEngine = class {
       get baseTime() { return engine.baseTime; },
       get extraTime() { return engine.extraTime; },
       seat: (i) => this.players?.[i],
-      isAiSeat: (p) => this.isAiSeat(p),
+      get hasClockListener() { return !!engine.onHumanClock; },
       setProcessing: (active) => { this._processing = active; },
       note: (...args) => this.note(...args),
-      publishClock: (clock) => this.onHumanClock?.(clock),
+      publishClock: (clock) => this.onHumanClock(clock),
       replayNext: (kind) => this._replayNext(kind),
       record: (entry) => this._record(entry),
       claimName: (action) => this.claimName(action),
@@ -262,6 +262,22 @@ var GameEngine = class {
       await this.runHand();
     }
     if (this.matchOver && this.scores && this.onFinish) this.onFinish(this.scores);
+  }
+  /** Retire this game without emitting frames or recording another decision.
+   * Releasing the two waits is best-effort and deliberately independent.
+   */
+  stop() {
+    this.emit = () => {};
+    this.finished = true;
+    this.handEnded = true;
+    try {
+      this.submitPrepare();
+    } catch {
+    }
+    try {
+      this.cancelPending();
+    } catch {
+    }
   }
   // ================= One hand =================
   async runHand() {

@@ -314,19 +314,7 @@ var RiichiSession = class {
     this.log("[riichi] session stopped (connection lost or re-matched)");
     const eng = this.engine;
     this.engine = null;
-    if (!eng) return;
-    eng.emit = () => {
-    };
-    eng.finished = true;
-    eng.handEnded = true;
-    try {
-      eng.submitPrepare();
-    } catch (e) {
-    }
-    try {
-      eng.cancelPending();
-    } catch (e) {
-    }
+    eng?.stop();
   }
 };
 var _g = typeof window !== "undefined" ? window : globalThis;

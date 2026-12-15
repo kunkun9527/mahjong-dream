@@ -12574,7 +12574,7 @@
       return { id: clock.id, baseMs, extraMs: totalMs - baseMs, running: clock.runningSince != null };
     }
     _publishHumanClock() {
-      this.port.publishClock(this.humanClockState());
+      if (this.port.hasClockListener) this.port.publishClock(this.humanClockState());
     }
     humanTime() {
       const c = this._humanClock;
@@ -14993,12 +14993,14 @@
           return engine.extraTime;
         },
         seat: (i) => this.players?.[i],
-        isAiSeat: (p) => this.isAiSeat(p),
+        get hasClockListener() {
+          return !!engine.onHumanClock;
+        },
         setProcessing: (active) => {
           this._processing = active;
         },
         note: (...args) => this.note(...args),
-        publishClock: (clock) => this.onHumanClock?.(clock),
+        publishClock: (clock) => this.onHumanClock(clock),
         replayNext: (kind) => this._replayNext(kind),
         record: (entry) => this._record(entry),
         claimName: (action) => this.claimName(action),
@@ -15161,6 +15163,23 @@
         await this.runHand();
       }
       if (this.matchOver && this.scores && this.onFinish) this.onFinish(this.scores);
+    }
+    /** Retire this game without emitting frames or recording another decision.
+     * Releasing the two waits is best-effort and deliberately independent.
+     */
+    stop() {
+      this.emit = () => {
+      };
+      this.finished = true;
+      this.handEnded = true;
+      try {
+        this.submitPrepare();
+      } catch {
+      }
+      try {
+        this.cancelPending();
+      } catch {
+      }
     }
     // ================= One hand =================
     async runHand() {
@@ -21251,19 +21270,7 @@
       this.log("[riichi] session stopped (connection lost or re-matched)");
       const eng = this.engine;
       this.engine = null;
-      if (!eng) return;
-      eng.emit = () => {
-      };
-      eng.finished = true;
-      eng.handEnded = true;
-      try {
-        eng.submitPrepare();
-      } catch (e) {
-      }
-      try {
-        eng.cancelPending();
-      } catch (e) {
-      }
+      eng?.stop();
     }
   };
   var _g = typeof window !== "undefined" ? window : globalThis;
