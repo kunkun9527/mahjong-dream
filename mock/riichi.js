@@ -20806,6 +20806,7 @@
       this.matchOver = false;
       this.paipuHands = [];
       this.paipuFailed = false;
+      this.lastPaipuMs = 0;
     }
     /** A new connection has not yet synced its auto-action toggles and must not inherit the old page's authorization; this does not change saves or timers. */
     resetClientSettings() {
@@ -20856,7 +20857,8 @@
     }
     recordPaipu(ev, bytes) {
       if (ev === RiichiMsg.ENtfToPrepare || !this.paipuHands.length) this.paipuHands.push([]);
-      this.paipuHands[this.paipuHands.length - 1].push([ev, bytes, Date.now()]);
+      this.lastPaipuMs = Math.max(this.lastPaipuMs, Date.now());
+      this.paipuHands[this.paipuHands.length - 1].push([ev, bytes, this.lastPaipuMs]);
     }
     /** Lazily create the engine. When a match (East-wind game) ends, the session is over: the engine stops and matchOver is set,
      *  and the engine must NEVER be rebuilt in the same session afterwards: a new match must be re-matched by the client via 20403,

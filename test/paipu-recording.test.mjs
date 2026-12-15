@@ -18,3 +18,16 @@ for (const broken of ['live', 'full']) {
     assert.deepEqual(s.paipuHands, []);
   });
 }
+
+test('recording timestamps remain monotone across a clock rollback and hand boundary', t => {
+  const s = new RiichiSession();
+  let now = 10000;
+  t.mock.method(Date, 'now', () => now);
+  s.send(1001, {});
+  now = 500;
+  s.send(1008, {});
+  s.send(1001, {});
+  now = 20000;
+  s.send(1008, {});
+  assert.deepEqual(s.paipuHands.map(hand => hand.map(step => step[2])), [[10000, 10000], [10000, 20000]]);
+});

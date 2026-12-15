@@ -808,7 +808,7 @@
     try {
       var hands = riichi.paipuHands;
       var startMs = hands[0][0] ? hands[0][0][2] : nowMs();
-      var now = Date.now();
+      var now = Math.max(Date.now(), riichi.lastPaipuMs || startMs);
       var players = t.sanma ? 3 : 4;
       var startDealer = engine && engine.startDealer || 0;
       var order = scores.map(function (score, seat) { return { score: score, seat: seat }; })
