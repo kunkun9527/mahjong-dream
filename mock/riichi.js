@@ -20208,6 +20208,20 @@
     return { placement, coins: 100, rank };
   }
 
+  // mockjs/storage-codec.mjs
+  init_process_shim();
+  function bytesToBase64(bytes) {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    return btoa(text);
+  }
+  function base64ToBytes(text) {
+    const raw = atob(text);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  }
+
   // mockjs/profile_host.mjs
   var EDITABLE_ITEMS = [
     { id: 60001, name: "Coins" },
@@ -20247,17 +20261,6 @@
   var MAX_ITEM_COUNT = 2147483647;
   var MAX_RANK_POINT = 999999;
   var RANK_MODES = { yonma: "yonmaRanks", sanma: "sanmaRanks" };
-  function bytesToBase64(bytes) {
-    let text = "";
-    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
-    return btoa(text);
-  }
-  function base64ToBytes(text) {
-    const raw = atob(text);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    return bytes;
-  }
   function integerIn(value, min, max, label) {
     const number = Number(value);
     if (!Number.isInteger(number) || number < min || number > max) throw new RangeError(`${label} must be an integer from ${min} to ${max}`);

@@ -3,6 +3,9 @@
 import { ECONOMY_CATALOG } from './economy_catalog.mjs';
 import { initializeOfflineEconomy } from './economy.mjs';
 import { createDefaultProfile, normalizeProfile, recordMatch, sanitizeNickname } from './profile.mjs';
+import { base64ToBytes, bytesToBase64 } from './storage-codec.mjs';
+
+export { base64ToBytes, bytesToBase64 } from './storage-codec.mjs';
 
 // Names come from the client's BagItemTable + LanguageTbUIEN.
 export const EDITABLE_ITEMS = [
@@ -23,19 +26,6 @@ export const AWAY_LIMIT_MS = 5 * 60_000;
 const MAX_ITEM_COUNT = 2_147_483_647;
 const MAX_RANK_POINT = 999_999;
 const RANK_MODES = { yonma: 'yonmaRanks', sanma: 'sanmaRanks' };
-
-export function bytesToBase64(bytes) {
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-}
-
-export function base64ToBytes(text) {
-  const raw = atob(text);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
-}
 
 function integerIn(value, min, max, label) {
   const number = Number(value);

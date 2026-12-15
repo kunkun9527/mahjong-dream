@@ -7,7 +7,7 @@
 //   record: encoded game_logic.GameRecord bytes (Uint8Array).
 // Up to `limit` uncollected records are kept (newest first); collected ones are never trimmed.
 
-import { base64ToBytes, bytesToBase64 } from './profile_host.mjs';
+import { base64ToBytes, bytesToBase64 } from './storage-codec.mjs';
 
 export const PAIPU_LIMIT = 100;
 // Page size of 20801 (the client asks for the next page with lastSummaryID until it gets an empty list).

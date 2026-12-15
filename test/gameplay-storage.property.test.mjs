@@ -190,3 +190,21 @@ test('legacy record snapshots round trip replay byte identity and collection met
     },
   });
 });
+
+test('storage binary encoding remains byte-exact across chunk boundaries and views', async () => {
+  const { base64ToBytes, bytesToBase64 } = await import('../mockjs/profile_host.mjs');
+  const lengths = [0, 1, 2, 32767, 32768, 32769, 65537];
+  await property({
+    seed: 0x57ace026, samples: 28,
+    generate: (r, i) => ({ length: lengths[i % lengths.length], offset: Math.floor(r() * 8), fill: Math.floor(r() * 256) }),
+    check: ({ length, offset, fill }) => {
+      const source = Uint8Array.from({ length: length + offset + 3 }, (_, i) => (fill + i * 37) & 255);
+      const view = source.subarray(offset, offset + length);
+      const encoded = bytesToBase64(view);
+      assert.equal(encoded, Buffer.from(view).toString('base64'));
+      assert.deepEqual(base64ToBytes(encoded), view);
+    },
+  });
+  assert.deepEqual(base64ToBytes(' YQ \n'), Uint8Array.of(97), 'retain existing unpadded/whitespace handling');
+  assert.throws(() => base64ToBytes('!'), { name: 'InvalidCharacterError' });
+});
