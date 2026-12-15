@@ -92,6 +92,10 @@ async function reconnectClock() {
   const seed = 777, epoch = 1760000000000;
   let now = 1000, sequence = 0, rng = seed ^ 0x947a800d;
   const wallNow = Date.now, oldRandom = Math.random;
+  let uuidSequence = 0;
+  const randomUUID = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+  Object.defineProperty(crypto, 'randomUUID', { configurable: true,
+    value: () => `00000000-0000-4000-8000-${(++uuidSequence).toString(16).padStart(12, '0')}` });
   Date.now = () => epoch + now;
   Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
   Math.random = () => ((rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0) / 0x100000000);
@@ -152,6 +156,8 @@ async function reconnectClock() {
     session.destroy();
     Date.now = wallNow;
     Math.random = oldRandom;
+    if (randomUUID) Object.defineProperty(crypto, 'randomUUID', randomUUID);
+    else Reflect.deleteProperty(crypto, 'randomUUID');
     Reflect.deleteProperty(performance, 'now');
   }
 }
