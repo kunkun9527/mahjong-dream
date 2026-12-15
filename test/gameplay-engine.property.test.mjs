@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from './helpers/gameplay-property.mjs';
+import { RiichiSession } from '../mockjs/browser_entry.mjs';
 import { engineFixture } from './helpers/riichi-fixtures.mjs';
 import { PlayAction as A, Result as R, RiichiMsg } from '../mockjs/proto_enum.mjs';
 
@@ -210,5 +211,49 @@ test('property: a matching late timeout receipt is idempotent and never applies 
         assert.deepEqual(engine.matchRecord(), before.log);
       } finally { monotonic.mock.restore(); }
     }
+  });
+});
+
+test('property: retiring a seeded table at Prepare or its first human wait cannot settle, charge or advance it', async () => {
+  const drain = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
+  await property({
+    seed: 0x278223e, samples: 64,
+    generate: random => ({
+      players: 3 + Math.floor(random() * 2), seed: Math.floor(random() * 2 ** 31),
+      prepare: random() < .5, length: random() < .5 ? 'east' : 'hanchan', extra: Math.floor(random() * 4),
+    }),
+    shrink: value => [
+      ...(value.seed ? [{ ...value, seed: 0 }] : []),
+      ...(value.extra ? [{ ...value, extra: 0 }] : []),
+    ],
+    async check({ players, seed, prepare, length, extra }) {
+      const frames = [], records = [], finish = [];
+      const game = new RiichiSession({
+        speed: 0, players, matchLength: length, seed, startDealer: 0, deferHumanClock: true,
+        onFrame: type => frames.push(type), onRecord: record => records.push(record),
+        onFinish: scores => finish.push(scores),
+      });
+      const engine = game.ensureEngine();
+      try {
+        await drain();
+        assert.ok(engine._prepareWaiter);
+        if (prepare) {
+          engine.submitPrepare();
+          await drain();
+          assert.equal(engine._pending?.kind, 'draw');
+        }
+        const hand = [...engine.players[0].hand];
+        const counts = [frames.length, records.length, engine.players[0].timeBank];
+        game.stop();
+        for (let i = 0; i < extra; i++) game.stop();
+        await drain();
+        assert.equal(engine._pending, null);
+        assert.equal(engine.humanClockState(), null);
+        assert.equal(engine.matchOver, false);
+        assert.deepEqual(finish, []);
+        assert.deepEqual(engine.players[0].hand, hand);
+        assert.deepEqual([frames.length, records.length, engine.players[0].timeBank], counts);
+      } finally { game.stop(); }
+    },
   });
 });

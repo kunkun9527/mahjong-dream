@@ -250,3 +250,57 @@ test('property: composite yakuman pao only splits the liable component and charg
       assert.deepEqual(engine.scores, expected);
     } });
 });
+
+test('property: tied final scores and unclaimed deposits follow the original dealer, not the final dealer', async () => {
+  await property({ seed: 0x71A0b, samples: 96,
+    generate(random) {
+      const n = count(random);
+      return { n, matchLength: length(random), start: integer(random, n), dealer: integer(random, n), sticks: integer(random, 5) };
+    },
+    shrink: s => s.sticks > 1 ? [{ ...s, sticks: 1 }] : [],
+    async check({ n, matchLength, start, dealer, sticks }) {
+      const { engine, frames } = engineFixture({ players: n, matchLength, maxHands: 1 });
+      engine.startDealer = start;
+      engine.dealerSeat = dealer;
+      engine.riichiSticks = sticks;
+      const expected = engine.scores.slice();
+      expected[start] += 1000 * sticks;
+      await engine.endHand({ type: 'draw', liuJuType: LiuJuType.HuangPai, tenpai: expected.map(() => false) });
+      const result = frames.find(f => f.event === RiichiMsg.ENtfGameStop).payload;
+      assert.equal(result.isFinal, true);
+      assert.deepEqual(result.userInfos.map(p => p.score), expected);
+      assert.deepEqual(result.userInfos.map(p => p.rank), expected.map((_, s) => 1 + (s - start + n) % n));
+      assert.equal(engine.riichiSticks, 0);
+    } });
+});
+
+test('property: nagashi settles every eligible seat as mangan tsumo without noten or honba payments', async () => {
+  await property({ seed: 0x71A0c, samples: 96,
+    generate(random) {
+      const n = count(random);
+      return { n, dealer: integer(random, n), winners: 1 + integer(random, (1 << n) - 1),
+        ready: integer(random, 1 << n), honba: integer(random, 8) };
+    },
+    shrink: s => s.honba ? [{ ...s, honba: 0 }] : [],
+    async check({ n, dealer, winners, ready, honba }) {
+      const { engine, frames } = engineFixture({ players: n, maxHands: 1 });
+      engine.dealerSeat = dealer;
+      engine.honba = honba;
+      const seats = engine.scores.map((_, s) => s);
+      const nagashiWinners = seats.filter(s => winners & (1 << s));
+      const expected = [...engine.scores];
+      // Net pairwise transfers: same-status seats cancel; otherwise the loser pays the winner.
+      for (const a of seats) for (const b of seats) {
+        if (!(winners & (1 << a)) || (winners & (1 << b))) continue;
+        const amount = a === dealer || b === dealer ? 4000 : 2000;
+        expected[a] += amount;
+        expected[b] -= amount;
+      }
+      await engine.endHand({ type: 'draw', liuJuType: LiuJuType.HuangPai,
+        tenpai: seats.map(s => !!(ready & (1 << s))), nagashiWinners });
+      const result = frames.find(f => f.event === RiichiMsg.ENtfGameStop).payload;
+      assert.deepEqual(result.liuJuManGuanSeats, nagashiWinners);
+      assert.deepEqual(result.userInfos.map(p => p.score), expected);
+      assert.deepEqual(engine.scores, expected);
+    } });
+});
