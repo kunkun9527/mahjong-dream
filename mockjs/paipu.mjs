@@ -116,7 +116,14 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
       const entry = normalizePaipuEntry(value);
       if (entry) byId.set(entry.id, entry);
     }
-    list = [...byId.values()].sort((a, b) => b.id - a.id);
+    const shareIds = new Set();
+    list = [...byId.values()].sort((a, b) => b.id - a.id).filter((entry) => {
+      // Only the newest is addressable by the unchanged 20901 share ID.
+      // Don't delete a historical duplicate from physical storage during load.
+      if (shareIds.has(entry.paipuId)) return false;
+      shareIds.add(entry.paipuId);
+      return true;
+    });
     lastId = list.reduce((max, entry) => Math.max(max, entry.id), lastId);
   }
 

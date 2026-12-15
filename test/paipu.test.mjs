@@ -452,3 +452,18 @@ test('a corrupt persisted row cannot poison the valid game-record list or its ne
   assert.doesNotThrow(() => store.validateReplacement(store.exportAll()));
   session.destroy();
 });
+
+
+test('ambiguous replay IDs in old disk or browser rows keep the already-addressable newest record only', () => {
+  const older = transferableEntry(1, { paipuId: 'shared' });
+  const newer = transferableEntry(2, { paipuId: 'shared' });
+  const independent = transferableEntry(3);
+  for (const values of [[older, newer, independent], [independent, newer, older]]) {
+    const deleted = [];
+    const store = createPaipuStore({ entries: values, remove: (id) => deleted.push(id) });
+    assert.deepEqual(store.list({}).map((row) => row.id), [3, 2]);
+    assert.equal(store.get('shared').id, 2);
+    assert.doesNotThrow(() => store.validateReplacement(store.exportAll()));
+    assert.deepEqual(deleted, [], 'do not delete a historical duplicate from physical storage on read');
+  }
+});

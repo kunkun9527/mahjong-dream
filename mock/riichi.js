@@ -20573,7 +20573,12 @@
         const entry = normalizePaipuEntry(value);
         if (entry) byId.set(entry.id, entry);
       }
-      list = [...byId.values()].sort((a, b) => b.id - a.id);
+      const shareIds = /* @__PURE__ */ new Set();
+      list = [...byId.values()].sort((a, b) => b.id - a.id).filter((entry) => {
+        if (shareIds.has(entry.paipuId)) return false;
+        shareIds.add(entry.paipuId);
+        return true;
+      });
       lastId = list.reduce((max, entry) => Math.max(max, entry.id), lastId);
     }
     function allWrites(writes) {
