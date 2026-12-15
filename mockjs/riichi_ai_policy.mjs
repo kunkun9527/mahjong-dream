@@ -557,17 +557,28 @@ function makeSearch(ctx, melds, budgetArg = null) {
     for (const t of drawn) taken[t]++;
     return (i) => ctx.remainOf(i) - taken[i];
   };
-  const synthId = (idx, used) => {
-    for (let copy = 1; copy <= 4; copy++) {
-      const id = indexToTileId(idx, copy);
-      if (!used.has(id) && !(ctx.akaSet && ctx.akaSet.has(id))) return id;
+  // A hypothetical discard is still visible. Keep the original physical
+  // copies even when a claim preview has removed tiles from the hand.
+  const seen = new Set([...ctx.engine.players[ctx.seat].hand, ...ctx.engine.doraIndicators]);
+  for (const p of ctx.engine.players) {
+    for (const id of p.discards) seen.add(id);
+    for (const m of p.melds) for (const id of m.tiles) seen.add(id);
+  }
+  const pool = new Map();
+  function unseenGroups(idx, drawnId = null) {
+    if (drawnId == null && pool.has(idx)) return pool.get(idx);
+    const groups = [];
+    for (let c = 1; c <= 4; c++) {
+      const tile = indexToTileId(idx, c);
+      if (tile === drawnId || seen.has(tile)) continue;
+      const red = ctx.akaSet.has(tile);
+      const group = groups.find(g => g.red === red);
+      if (group) group.count++;
+      else groups.push({ tile, red, count: 1 });
     }
-    for (let copy = 1; copy <= 4; copy++) {
-      const id = indexToTileId(idx, copy);
-      if (!used.has(id)) return id;
-    }
-    return indexToTileId(idx, 1);
-  };
+    if (drawnId == null) pool.set(idx, groups);
+    return groups;
+  }
   const adjusted = (win) => advancedPoints(ctx, win, melds);
   // Three values for a winning tile: ron under legal riichi (including tsumo/ippatsu/ura expectation), dama ron, and closed tsumo.
   // Compute only what is needed: when riichi is illegal, dama ron is used; if dama has no yaku, only tsumo remains (this wait does not count as ron ukeire).
@@ -591,15 +602,14 @@ function makeSearch(ctx, melds, budgetArg = null) {
   // extra: the tile (kind index) to be discarded on this search path; it also enters the river and may cause furiten.
   // drawn: the tile (kind index) hypothetically drawn on this search path; it has left the wall.
   // Returns null when the budget is exhausted (not cached).
-  function tenpaiProfile(ids, extra = [], drawn = []) {
+  function tenpaiProfile(ids, extra = [], drawn = [], drawnId = null) {
     const counts = countsOf(ids);
     const sorted = (arr) => arr.slice().sort((a, b) => a - b).join(',');
     const red = sorted(ids.filter((id) => ctx.akaSet.has(id)));
-    const key = `${counts.join('')}|${red}|${ctx.advanced ? sorted(extra) : ''}|${sorted(drawn)}`;
+    const key = `${counts.join('')}|${red}|${ctx.advanced ? sorted(extra) : ''}|${sorted(drawn)}|${drawnId ?? ""}`;
     const cached = tenpaiMemo.get(key);
     if (cached) return cached;
     if (!spendWork(budget, WAITS_WORK)) { state.exhausted = true; return null; }
-    const used = new Set(ids);
     const remain = remainAfter(drawn);
     const w = policyWaits(ctx, counts, meldCount, remain);
     const furiten = ctx.advanced && (isFuritenWait(ctx, w.waits) || w.waits.some((idx) => extra.includes(idx)));
@@ -609,14 +619,18 @@ function makeSearch(ctx, melds, budgetArg = null) {
     for (const idx of w.waits) {
       const r = Math.max(0, remain(idx));
       if (!r) continue;
-      const value = waitValue(ids, melds, synthId(idx, used), drawn);
-      if (!value) { state.exhausted = true; return null; }
-      if (value.none) continue;
-      // After riichi, the expectation of tsumo / ippatsu / ura within the remaining turns is about 0.35 han (already included in waitValue).
-      const ten = ctx.gainUtil(value.ten + ctx.tableBonus);
-      ukeire += r;
-      if (value.ron && !furiten) ronUkeire += r * ronWeight(ctx, idx);
-      points += r * ten;
+      const groups = unseenGroups(idx, drawnId != null && tileIndex(drawnId) === idx ? drawnId : null);
+      const available = groups.reduce((n, g) => n + g.count, 0);
+      for (const { tile, count } of groups) {
+        const value = waitValue(ids, melds, tile, drawn);
+        if (!value) { state.exhausted = true; return null; }
+        if (value.none) continue;
+        const weight = r * count / available;
+        const ten = ctx.gainUtil(value.ten + ctx.tableBonus);
+        ukeire += weight;
+        if (value.ron && !furiten) ronUkeire += weight * ronWeight(ctx, idx);
+        points += weight * ten;
+      }
     }
     const profile = { ukeire, ronUkeire, points: ukeire ? points / ukeire : 0 };
     tenpaiMemo.set(key, profile);
@@ -630,7 +644,6 @@ function makeSearch(ctx, melds, budgetArg = null) {
   // 1-shanten hand: enumerate draws that enter tenpai, choose the best tenpai play for each tile, weighted by the turn of first entering tenpai.
   function oneShantenEV(ids, draws, extra = []) {
     const counts = countsOf(ids);
-    const used = new Set(ids);
     const outcomes = [];
     let hitTotal = 0;
     for (let t = 0; t < 34; t++) {
@@ -641,26 +654,29 @@ function makeSearch(ctx, melds, budgetArg = null) {
       const improves = shantenOfCounts(counts, meldCount) === 0;
       counts[t]--;
       if (!improves) continue;
-      const drawn = synthId(t, used);
-      const hand14 = ids.concat([drawn]);
-      let best = null;
-      const tried = new Set();
-      for (const id of hand14) {
-        const idx = tileIndex(id);
-        if (tried.has(idx)) continue;
-        tried.add(idx);
-        const rest = hand14.slice();
-        rest.splice(rest.indexOf(pickIdFromHand(hand14, idx, ctx.akaSet)), 1);
-        if (!spendWork(budget, 1)) { state.exhausted = true; return null; }
-        if (shantenOfCounts(countsOf(rest), meldCount) !== 0) continue;
-        const prof = tenpaiProfile(rest, extra.concat([idx]), [t]);
-        if (!prof) return null;
-        const score = (prof.ukeire + prof.ronUkeire) * prof.points;
-        if (!best || score > best.score) best = { score, prof };
+      // Search red and ordinary improving draws as separate outcomes. A
+      // used copy stays unavailable even if it is discarded on this path.
+      for (const { tile: drawn, count } of unseenGroups(t)) {
+        const hand14 = ids.concat([drawn]);
+        let best = null;
+        const tried = new Set();
+        for (const id of hand14) {
+          const idx = tileIndex(id);
+          if (tried.has(idx)) continue;
+          tried.add(idx);
+          const rest = hand14.slice();
+          rest.splice(rest.indexOf(pickIdFromHand(hand14, idx, ctx.akaSet)), 1);
+          if (!spendWork(budget, 1)) { state.exhausted = true; return null; }
+          if (shantenOfCounts(countsOf(rest), meldCount) !== 0) continue;
+          const prof = tenpaiProfile(rest, extra.concat([idx]), [t], drawn);
+          if (!prof) return null;
+          const score = (prof.ukeire + prof.ronUkeire) * prof.points;
+          if (!best || score > best.score) best = { score, prof };
+        }
+        if (!best) continue;
+        outcomes.push({ r: count, prof: best.prof });
+        hitTotal += count;
       }
-      if (!best) continue;
-      outcomes.push({ r, prof: best.prof });
-      hitTotal += r;
     }
     if (!hitTotal) return 0;
     const h = Math.min(1, hitTotal / ctx.unseen);

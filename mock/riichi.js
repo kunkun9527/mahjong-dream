@@ -13455,17 +13455,26 @@
       for (const t of drawn) taken[t]++;
       return (i) => ctx.remainOf(i) - taken[i];
     };
-    const synthId = (idx, used) => {
-      for (let copy = 1; copy <= 4; copy++) {
-        const id = indexToTileId(idx, copy);
-        if (!used.has(id) && !(ctx.akaSet && ctx.akaSet.has(id))) return id;
+    const seen = /* @__PURE__ */ new Set([...ctx.engine.players[ctx.seat].hand, ...ctx.engine.doraIndicators]);
+    for (const p of ctx.engine.players) {
+      for (const id of p.discards) seen.add(id);
+      for (const m of p.melds) for (const id of m.tiles) seen.add(id);
+    }
+    const pool = /* @__PURE__ */ new Map();
+    function unseenGroups(idx, drawnId = null) {
+      if (drawnId == null && pool.has(idx)) return pool.get(idx);
+      const groups = [];
+      for (let c = 1; c <= 4; c++) {
+        const tile = indexToTileId(idx, c);
+        if (tile === drawnId || seen.has(tile)) continue;
+        const red = ctx.akaSet.has(tile);
+        const group = groups.find((g) => g.red === red);
+        if (group) group.count++;
+        else groups.push({ tile, red, count: 1 });
       }
-      for (let copy = 1; copy <= 4; copy++) {
-        const id = indexToTileId(idx, copy);
-        if (!used.has(id)) return id;
-      }
-      return indexToTileId(idx, 1);
-    };
+      if (drawnId == null) pool.set(idx, groups);
+      return groups;
+    }
     const adjusted = (win) => advancedPoints(ctx, win, melds);
     function waitValue(ids, melds0, tile, drawn) {
       const base2 = { doraTiles: ctx.doraTiles, roundWind: ctx.engine.roundWind, seatWind };
@@ -13482,18 +13491,17 @@
       const tsumo = calcWin(ids.concat([tile]), melds0, ctx.akaSet, base2);
       return tsumo.hasYaku ? { ten: adjusted(tsumo), ron: false } : { ten: 0, ron: false, none: true };
     }
-    function tenpaiProfile(ids, extra = [], drawn = []) {
+    function tenpaiProfile(ids, extra = [], drawn = [], drawnId = null) {
       const counts = countsOf(ids);
       const sorted = (arr) => arr.slice().sort((a, b) => a - b).join(",");
       const red = sorted(ids.filter((id) => ctx.akaSet.has(id)));
-      const key = `${counts.join("")}|${red}|${ctx.advanced ? sorted(extra) : ""}|${sorted(drawn)}`;
+      const key = `${counts.join("")}|${red}|${ctx.advanced ? sorted(extra) : ""}|${sorted(drawn)}|${drawnId ?? ""}`;
       const cached = tenpaiMemo.get(key);
       if (cached) return cached;
       if (!spendWork(budget, WAITS_WORK)) {
         state.exhausted = true;
         return null;
       }
-      const used = new Set(ids);
       const remain = remainAfter(drawn);
       const w = policyWaits(ctx, counts, meldCount, remain);
       const furiten = ctx.advanced && (isFuritenWait(ctx, w.waits) || w.waits.some((idx) => extra.includes(idx)));
@@ -13503,16 +13511,21 @@
       for (const idx of w.waits) {
         const r = Math.max(0, remain(idx));
         if (!r) continue;
-        const value = waitValue(ids, melds, synthId(idx, used), drawn);
-        if (!value) {
-          state.exhausted = true;
-          return null;
+        const groups = unseenGroups(idx, drawnId != null && tileIndex(drawnId) === idx ? drawnId : null);
+        const available = groups.reduce((n, g) => n + g.count, 0);
+        for (const { tile, count } of groups) {
+          const value = waitValue(ids, melds, tile, drawn);
+          if (!value) {
+            state.exhausted = true;
+            return null;
+          }
+          if (value.none) continue;
+          const weight = r * count / available;
+          const ten = ctx.gainUtil(value.ten + ctx.tableBonus);
+          ukeire += weight;
+          if (value.ron && !furiten) ronUkeire += weight * ronWeight(ctx, idx);
+          points += weight * ten;
         }
-        if (value.none) continue;
-        const ten = ctx.gainUtil(value.ten + ctx.tableBonus);
-        ukeire += r;
-        if (value.ron && !furiten) ronUkeire += r * ronWeight(ctx, idx);
-        points += r * ten;
       }
       const profile = { ukeire, ronUkeire, points: ukeire ? points / ukeire : 0 };
       tenpaiMemo.set(key, profile);
@@ -13525,7 +13538,6 @@
     }
     function oneShantenEV(ids, draws, extra = []) {
       const counts = countsOf(ids);
-      const used = new Set(ids);
       const outcomes = [];
       let hitTotal = 0;
       for (let t = 0; t < 34; t++) {
@@ -13539,29 +13551,30 @@
         const improves = shantenOfCounts(counts, meldCount) === 0;
         counts[t]--;
         if (!improves) continue;
-        const drawn = synthId(t, used);
-        const hand14 = ids.concat([drawn]);
-        let best = null;
-        const tried = /* @__PURE__ */ new Set();
-        for (const id of hand14) {
-          const idx = tileIndex(id);
-          if (tried.has(idx)) continue;
-          tried.add(idx);
-          const rest = hand14.slice();
-          rest.splice(rest.indexOf(pickIdFromHand(hand14, idx, ctx.akaSet)), 1);
-          if (!spendWork(budget, 1)) {
-            state.exhausted = true;
-            return null;
+        for (const { tile: drawn, count } of unseenGroups(t)) {
+          const hand14 = ids.concat([drawn]);
+          let best = null;
+          const tried = /* @__PURE__ */ new Set();
+          for (const id of hand14) {
+            const idx = tileIndex(id);
+            if (tried.has(idx)) continue;
+            tried.add(idx);
+            const rest = hand14.slice();
+            rest.splice(rest.indexOf(pickIdFromHand(hand14, idx, ctx.akaSet)), 1);
+            if (!spendWork(budget, 1)) {
+              state.exhausted = true;
+              return null;
+            }
+            if (shantenOfCounts(countsOf(rest), meldCount) !== 0) continue;
+            const prof = tenpaiProfile(rest, extra.concat([idx]), [t], drawn);
+            if (!prof) return null;
+            const score = (prof.ukeire + prof.ronUkeire) * prof.points;
+            if (!best || score > best.score) best = { score, prof };
           }
-          if (shantenOfCounts(countsOf(rest), meldCount) !== 0) continue;
-          const prof = tenpaiProfile(rest, extra.concat([idx]), [t]);
-          if (!prof) return null;
-          const score = (prof.ukeire + prof.ronUkeire) * prof.points;
-          if (!best || score > best.score) best = { score, prof };
+          if (!best) continue;
+          outcomes.push({ r: count, prof: best.prof });
+          hitTotal += count;
         }
-        if (!best) continue;
-        outcomes.push({ r, prof: best.prof });
-        hitTotal += r;
       }
       if (!hitTotal) return 0;
       const h = Math.min(1, hitTotal / ctx.unseen);

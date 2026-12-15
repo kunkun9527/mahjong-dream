@@ -324,3 +324,29 @@ test('riichi valuation: mixed red and normal waits are fully charged to the exis
   assert.ok(riichiPolicy(engine, 0, [47], 'advanced', exact));
   assert.equal(exact.calcUsed, 4);
 });
+
+test('advanced search: a still unseen red wait is weighted once; public ordinary copies cannot replace it', () => {
+  const hand = [311, 321, 331, 111, 121, 131, 112, 122, 132, 191, 192, 341, 361];
+  const engine = makeEngine([makePlayer(0, hand), makePlayer(1), makePlayer(2), makePlayer(3)]);
+  const profile = () => makeSearch(publicContext(engine, 0, null, 'advanced'), []).tenpaiProfile(hand);
+  const ordinary = profile();
+  engine.akaSet.add(351);
+  const mixed = profile();
+  assert.ok(mixed.points > ordinary.points, 'one red among the four waits');
+  engine.players[1].discards = [352, 353, 354];
+  const redOnly = profile();
+  assert.equal(redOnly.ukeire, 1);
+  assert.equal(mixed.points, (ordinary.points * 3 + redOnly.points) / 4);
+  engine.players[1].discards = [351];
+  assert.equal(profile().points, ordinary.points, 'no longer an unseen red five');
+});
+
+test('advanced search: no partially priced wait on exhaustion between red and plain buckets', () => {
+  const hand = [311, 321, 331, 111, 121, 131, 112, 122, 132, 191, 192, 341, 361];
+  const engine = makeEngine([makePlayer(0, hand), makePlayer(1), makePlayer(2), makePlayer(3)]);
+  engine.akaSet.add(351);
+  const ctx = publicContext(engine, 0, null, 'advanced');
+  const search = makeSearch(ctx, [], 1);
+  assert.equal(search.tenpaiProfile(hand), null);
+  assert.equal(search.state.exhausted, true);
+});
