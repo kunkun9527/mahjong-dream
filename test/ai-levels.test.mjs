@@ -249,3 +249,23 @@ test('AI fully automated games: mixed three levels finish an east-only match and
     assert.equal(final.reduce((a, b) => a + b, 0) + sticks, players * (players === 3 ? 35_000 : 25_000));
   }
 });
+
+test('basic: pre-tenpai breadth distinguishes live kinds, not their exact multiplicity', () => {
+  const hand = makeTiles([[1, [2, 3, 4, 5, 5, 5]], [2, [3, 4, 6, 6]], [3, [6, 7, 9]], [4, [7]]]);
+  const e = makeEngine([makePlayer(0, hand), makePlayer(1), makePlayer(2), makePlayer(3)]);
+  // Only discard Chun. Change the number of visible 2p, but not the number of public tiles.
+  const forbiddenKinds = new Set(hand.slice(0, -1).map(id => Math.floor(id / 10)));
+  const decide = (level, river) => {
+    e.players[1].discards = river;
+    return chooseDiscardByPolicy(e, 0, { level, forbiddenKinds });
+  };
+  const fresh = [411, 421, 431, 441];
+  const scarce = [221, 222, 223, 441];
+  const dead = [221, 222, 223, 224];
+  const a = decide('basic', fresh), b = decide('basic', scarce), c = decide('basic', dead);
+  assert.equal(a.shanten, 1);
+  assert.equal(a.ukeire - b.ukeire, 3, 'diagnostics retain exact physical counts');
+  assert.equal(a.ev, b.ev, 'one live kind whether 4 or 1 left');
+  assert.ok(b.ev > c.ev, 'an exhausted kind no longer contributes');
+  assert.ok(decide('intermediate', fresh).ev > decide('intermediate', scarce).ev);
+});

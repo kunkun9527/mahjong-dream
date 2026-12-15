@@ -13077,6 +13077,11 @@
     }
     return { shanten: shape.shanten, waits: shape.waits, ukeire: shape.waits.reduce((sum, idx) => sum + Math.max(0, remainOf(idx)), 0) };
   }
+  function effectiveCount(ctx, w) {
+    if (ctx.level !== "basic" || w.shanten <= 0) return w.ukeire;
+    const live = w.waits.reduce((n, idx) => n + Number(ctx.remainOf(idx) > 0), 0);
+    return live * (ctx.unseen / (ctx.n === 3 ? 27 : 34));
+  }
   function publicContext(engine, seat, hypothetical = null, level = "intermediate", budget = null) {
     const p = hypothetical?.player || engine.players[seat];
     const n = engine.playersN;
@@ -13617,7 +13622,7 @@
       const rest = p.hand.slice();
       rest.splice(rest.indexOf(id), 1);
       const value = styledValue(ctx, ctx.gainUtil(estimateValue(ctx, rest, p.melds)));
-      const win = winCurve(ctx, w.shanten, w.ukeire, ctx.ownDraws, quality);
+      const win = winCurve(ctx, w.shanten, effectiveCount(ctx, w), ctx.ownDraws, quality);
       candidates.push({
         id,
         idx,
@@ -13698,7 +13703,7 @@
     const w = policyWaits(ctx, counts, meldCount);
     const value = styledValue(ctx, ctx.gainUtil(estimateValue(ctx, hand, melds) * valueScale));
     const quality = (ctx.level !== "basic" && w.shanten === 1 ? tenpaiQuality(ctx, counts, meldCount, { budget: ctx.budget }) : null) ?? DEFAULT_UKEIRE[0];
-    const win = winCurve(ctx, w.shanten, w.ukeire, ctx.ownDraws, quality);
+    const win = winCurve(ctx, w.shanten, effectiveCount(ctx, w), ctx.ownDraws, quality);
     let meanLoss = 0;
     for (const id of hand) meanLoss += discardRisk(ctx, tileIndex(id), kindOf(id));
     meanLoss /= Math.max(1, hand.length);

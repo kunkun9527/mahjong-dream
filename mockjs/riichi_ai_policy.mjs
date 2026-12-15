@@ -127,6 +127,16 @@ function policyWaits(ctx, counts, meldCount, remainOf = ctx.remainOf) {
   return { shanten: shape.shanten, waits: shape.waits, ukeire: shape.waits.reduce((sum, idx) => sum + Math.max(0, remainOf(idx)), 0) };
 }
 
+// Before tenpai, basic only recognises that an improving *kind* is live.
+// Approximate copies by the table-wide unseen density, rather than counting
+// each candidate's remaining copies. Never resurrect a dead kind; actual
+// waiting, riichi and legality checks retain exact counts at every level.
+function effectiveCount(ctx, w) {
+  if (ctx.level !== 'basic' || w.shanten <= 0) return w.ukeire;
+  const live = w.waits.reduce((n, idx) => n + Number(ctx.remainOf(idx) > 0), 0);
+  return live * (ctx.unseen / (ctx.n === 3 ? 27 : 34));
+}
+
 // hypothetical: the hypothetical hand after a proposed call { player, extraSeen }; extraSeen is our own physical tiles moved into the new meld
 // that are not yet counted among public tiles (affects only the remaining count).
 function publicContext(engine, seat, hypothetical = null, level = 'intermediate', budget = null) {
@@ -727,7 +737,7 @@ function chooseDiscardCandidates(ctx, forbiddenKinds) {
     const rest = p.hand.slice();
     rest.splice(rest.indexOf(id), 1);
     const value = styledValue(ctx, ctx.gainUtil(estimateValue(ctx, rest, p.melds)));
-    const win = winCurve(ctx, w.shanten, w.ukeire, ctx.ownDraws, quality);
+    const win = winCurve(ctx, w.shanten, effectiveCount(ctx, w), ctx.ownDraws, quality);
     candidates.push({
       id, idx, rest, value, quality,
       shanten: w.shanten,
@@ -812,7 +822,7 @@ function handOutlook(ctx, hand, melds, valueScale = 1) {
   const value = styledValue(ctx, ctx.gainUtil(estimateValue(ctx, hand, melds) * valueScale));
   const quality = (ctx.level !== 'basic' && w.shanten === 1
     ? tenpaiQuality(ctx, counts, meldCount, { budget: ctx.budget }) : null) ?? DEFAULT_UKEIRE[0];
-  const win = winCurve(ctx, w.shanten, w.ukeire, ctx.ownDraws, quality);
+  const win = winCurve(ctx, w.shanten, effectiveCount(ctx, w), ctx.ownDraws, quality);
   let meanLoss = 0;
   for (const id of hand) meanLoss += discardRisk(ctx, tileIndex(id), kindOf(id));
   meanLoss /= Math.max(1, hand.length);
