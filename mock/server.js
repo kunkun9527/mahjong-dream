@@ -1649,9 +1649,9 @@
     log('  <riichi> %s %dB', riichiName(msgType), inner.length);
     // Record this request's seq so the Rsp* frames the engine pushes synchronously can echo it (e.g. ReqPrepare -> RspPrepare)
     sess._reqSeq = seq || 0;
-    r.handleClient(msgType, inner);
+    var handled = r.handleClient(msgType, inner);
     sync = sess._clientSync;
-    if (msgType === 1 && sync && sync.waitingTable) {
+    if (handled !== false && msgType === 1 && sync && sync.waitingTable) {
       sync.waitingTable = false;
       replayHand(sess, 0);
     }

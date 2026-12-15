@@ -6,6 +6,7 @@ globalThis.__mj = {};
 await import('../mock/proto.js');
 await import('../mock/data.js');
 await import('../mock/userdata.js');
+await import('../mockjs/browser_entry.mjs');
 await import('../mock/server.js');
 const { proto: P, server: mock } = globalThis.__mj;
 mock.quiet(true);
@@ -238,4 +239,39 @@ test('property: cancel-match invalidates pending starts but cannot erase active 
       } finally { s.destroy(); }
     },
   });
+});
+
+test('malformed inner actions cannot acknowledge prepare, consume a decision, or start replay', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = mock.createSession(), current = ws();
+  t.after(() => s.destroy());
+  const engine = live(s);
+  const { RiichiSession, decodeMsg, MSG_NAME } = globalThis.__mj.riichi;
+  const applied = [], replies = [];
+  const game = new RiichiSession({ onFrame: (event, bytes) => replies.push([event, decodeMsg(MSG_NAME[event], bytes).result]) });
+  Object.assign(engine, {
+    submitPrepare() { applied.push('prepare'); },
+    submitDraw() { applied.push('draw'); return 0; },
+    submitClaim() { applied.push('claim'); return 0; },
+    humanTime() { return {}; },
+    setInternalState() {},
+  });
+  game.onSettingsChange = () => applied.push('settings');
+  game.engine = engine;
+  game.stop = () => {};
+  s.riichi = game;
+  s.handFrames = [[1001, empty], [1003, empty]];
+  s.resume(current);
+  mock.dispatch(s, request(20162));
+  t.mock.timers.tick(150);
+  advance(t, 4);
+  for (const action of [1, 3, 5, 7]) {
+    const broken = P.W().v(1, action).s(100, new Uint8Array([0x80])).bytes();
+    mock.dispatch(s, request(20018, action + 1, broken));
+  }
+  advance(t, 10);
+  assert.deepEqual(applied, []);
+  assert.deepEqual(replies, [[2, 2], [4, 2], [6, 2], [8, 2]]);
+  assert.ok(!current.controls.some(control => control.phase === 'end'));
+  assert.equal(s._clientSync.waitingTable, true);
 });

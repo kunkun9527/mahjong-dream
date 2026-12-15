@@ -20973,6 +20973,10 @@
           payload = decodeMsg(name, innerBytes);
         } catch (e) {
           this.log("[riichi] Decode failed mt=" + msgType + ": " + e.message);
+          if ([RiichiMsg.EReqPrepare, RiichiMsg.EReqPlayCard, RiichiMsg.EReqQiangCard, RiichiMsg.EReqSetInternalState].includes(msgType)) {
+            this.send(msgType + 1, { result: Result.Fail_InvalidParam });
+          }
+          return false;
         }
       }
       switch (msgType) {
