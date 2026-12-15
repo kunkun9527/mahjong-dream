@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import * as R from '../../mockjs/browser_entry.mjs';
-import { createPaipuStore } from '../../mockjs/paipu.mjs';
-await import('../../mock/proto.js');
-await import('../../mock/data.js');
-await import('../../mock/userdata.js');
-await import('../../mock/server.js');
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const { proto: P, server } = globalThis.__mj;
+const externalRoot = process.env.MJ_RARE_TRACE_ROOT;
+const importTarget = file => import(externalRoot
+  ? pathToFileURL(resolve(externalRoot, file)).href
+  : new URL('../../' + file, import.meta.url).href);
+const source = externalRoot ? null : await importTarget('mockjs/browser_entry.mjs');
+const sourcePaipu = externalRoot ? null : await importTarget('mockjs/paipu.mjs');
+for (const file of ['mock/proto.js', 'mock/data.js', 'mock/userdata.js']) await importTarget(file);
+if (externalRoot) await importTarget('mock/riichi.js');
+await importTarget('mock/server.js');
+
+const { proto: P, server, riichi, host } = globalThis.__mj;
+const R = source ?? riichi;
+const createPaipuStore = (sourcePaipu ?? host).createPaipuStore;
 server.quiet(true);
 const fields = (bytes, n) => P.parse(bytes).filter(([f]) => f === n).map(([, , v]) => v);
 
@@ -138,11 +146,23 @@ function checkHand(steps, authoritative, coverage) {
 // bytes. GameStop precedes the commit of its scores in finishHand.
 export async function replayMatch(t, { n = 4, seed, long = false, arrange }) {
   const saved = { ...server.config };
+  const trace = externalRoot ? { wire: [], clock: [], checkpoint: [] } : null;
+  if (trace) {
+    t.mock.method(Date, 'now', () => 1760000000000);
+    t.mock.method(performance, 'now', () => 1000);
+    let state = 0x947a800d;
+    t.mock.method(Math, 'random', () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 0x100000000));
+  }
+  const captureWire = (direction, bytes) => trace?.wire.push([direction, Buffer.from(bytes).toString('hex')]);
   Object.assign(server.config, { seed, matchDelay: 0, engineStartDelay: 0, speed: 0, autoHuman: true, matchLengthExplicit: false });
   const s = server.createSession();
   t.after(() => { s.destroy(); Object.assign(server.config, saved); });
   s.paipu = createPaipuStore();
-  s.resume({ readyState: 1, _deliver() {} });
+  if (trace) {
+    s.onHumanClock = event => trace.clock.push(event);
+    s.onMatchRecord = data => trace.checkpoint.push(structuredClone(data ?? null));
+  }
+  s.resume({ readyState: 1, _deliver: bytes => captureWire('down', bytes) });
   const snapshots = [], done = Promise.withResolvers();
   const send = R.RiichiSession.prototype.send;
   t.mock.method(R.RiichiSession.prototype, 'send', function(type, payload, full) {
@@ -176,7 +196,13 @@ export async function replayMatch(t, { n = 4, seed, long = false, arrange }) {
       throw error;
     }
   });
-  const rpc = (id, payload) => server.dispatch(s, P.W().v(2, id).v(11, id).s(3, payload).bytes()).map(P.dict);
+  const rpc = (id, payload) => {
+    const request = P.W().v(2, id).v(11, id).s(3, payload).bytes();
+    captureWire('up', request);
+    const replies = server.dispatch(s, request);
+    for (const reply of replies) captureWire('down', reply);
+    return replies.map(P.dict);
+  };
   const params = P.W().v(1, n === 3 ? 4002 : 4001).v(2, long ? 1 : 0).v(3, 7).v(4, 1).v(6, 1).bytes();
   rpc(20403, P.W().s(1, params).bytes());
   await done.promise;
@@ -201,5 +227,13 @@ export async function replayMatch(t, { n = 4, seed, long = false, arrange }) {
   assert.deepEqual(last.userInfos.map(p => Number(p.score)), entry.summary.users.map(u => u.score));
   if (long) assert.ok(coverage.has('wind-1'), 'the South fixture must reach the South round');
   t.diagnostic(n + 'p hands=' + hands.length + ' frames=' + frames + ' ' + [...coverage].sort().join(' '));
+  if (trace) t.diagnostic('rare-trace ' + JSON.stringify({
+    n, seed, long, frames, hands: snapshots.length, wire: hash(JSON.stringify(trace.wire)),
+    clock: hash(JSON.stringify(trace.clock)), clockEvents: trace.clock.length,
+    checkpoint: hash(JSON.stringify(trace.checkpoint)), checkpoints: trace.checkpoint.length,
+    paipu: hash(JSON.stringify(hands.map(bytes => Buffer.from(bytes).toString('hex')))),
+    actions: hash(JSON.stringify(snapshots.map(hand => hand.map(({ bytes }) => Buffer.from(bytes).toString('hex'))))),
+    scores: last.userInfos.map(p => p.score),
+  }));
   return { stop: last, coverage };
 }
