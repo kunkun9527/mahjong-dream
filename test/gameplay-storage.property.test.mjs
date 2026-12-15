@@ -120,3 +120,73 @@ test('the older tab cannot resurrect a finished match after any number of stagge
     },
   });
 });
+
+test('both host transports gate recovery on the correct batch, native idle and two foreground paints', async () => {
+  await property({
+    seed: 0x5a7c2026, samples: 100,
+    generate: (r) => ({ counter: 2 + Math.floor(r() * 50000), noise: Math.floor(r() * 12) }),
+    check: async ({ counter, noise }) => {
+      for (const mode of ['browser', 'node']) {
+        const { createHash, webcrypto } = await import('node:crypto');
+        const binary = new Uint8Array([0]);
+        const wasmHash = createHash('sha256').update(binary).digest('hex');
+        const paints = [];
+        const context = vm.createContext({
+          __mjHostMode: mode, __mjHost: { humanClock: () => null },
+          performance: { now: () => 0 }, crypto: webcrypto,
+          document: { hidden: false, addEventListener() {} }, console: { log() {}, error() {} },
+          requestAnimationFrame: (callback) => paints.push(callback),
+          WebAssembly: { instantiate: async () => ({}) },
+          fetch: async () => ({ ok: true, json: async () => ({
+            v: 3, sourceHash: '730effb3ff74fb93975c29e48249f29c43d32b9c65d55805a03f765de260cab9',
+            wasmHash, codeFile: 'mj-h5.clock-' + wasmHash.slice(0, 16) + '.wasm.unityweb',
+          }) }),
+        });
+        context.window = context;
+        vm.runInContext(bridgeSource, context);
+        const config = {}, imports = {};
+        await context.__mjClock.configure(config);
+        await new Promise((resolve, reject) => config.instantiateWasm.call({ wasmBinary: binary, abortHandler: reject }, imports, resolve));
+        const sent = [];
+        const socket = { readyState: 1, send: (value) => sent.push(JSON.parse(value)) };
+        const sync = (phase, id = 'new', n = counter) => context.__mjClock.synchronize({ phase, id, counter: n }, socket);
+        const paint = () => { for (const callback of paints.splice(0)) callback(); };
+        context.__mjClock.connect(socket);
+        sync('start'); sync('end', 'old');
+        for (let i = 0; i < noise; i++) {
+          imports.mj.sync(1, counter - 1); imports.mj.sync(2, 1);
+          paint(); paint();
+        }
+        sync('end');
+        paint(); paint();
+        assert.deepEqual(sent, []);
+        imports.mj.sync(1, counter); paint(); paint();
+        assert.deepEqual(sent, []);
+        imports.mj.sync(2, 1); paint();
+        assert.deepEqual(sent, []);
+        paint(); paint();
+        assert.deepEqual(sent, [{ mjSyncAck: { id: 'new', counter } }]);
+      }
+    },
+  });
+});
+
+test('legacy record snapshots round trip replay byte identity and collection metadata', async () => {
+  const { createPaipuStore } = await import('../mockjs/paipu.mjs');
+  await property({
+    seed: 0x5a7e2026, samples: 100,
+    generate: (r) => ({ id: 1000 + Math.floor(r() * 50000), collected: r() < 0.5,
+      bytes: Array.from({ length: 1 + Math.floor(r() * 64) }, () => Math.floor(r() * 256)) }),
+    check: ({ id, collected, bytes }) => {
+      const summary = { gameType: 4001, subType: 0, roomType: 7, users: [{ seat: 0, uid: 1, rank: 1, score: 30000 }] };
+      const store = createPaipuStore({ entries: [{ id, paipuId: 'legacy', summary, collected,
+        collectName: collected ? '收藏' : '', record: Buffer.from(bytes).toString('base64') }] });
+      const exported = store.exportAll();
+      const recovered = createPaipuStore({ entries: JSON.parse(JSON.stringify(exported)) }).get('legacy');
+      assert.deepEqual([...recovered.record], bytes);
+      assert.equal(recovered.id, id);
+      assert.equal(recovered.collected, collected);
+      assert.equal(recovered.collectName, collected ? '收藏' : '');
+    },
+  });
+});
