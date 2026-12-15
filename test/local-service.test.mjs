@@ -287,18 +287,20 @@ test('the local service declares the node host; the save-edit API writes to disk
 test('a normal shutdown drains accepted game records, including those queued behind the last profile write', { timeout: 15_000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mj-shutdown-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  // Place the first record rename behind the shutdown snapshot, without any wall-clock sleeps.
+  // Imports now wait for record durability. Put the next two (nonblocking)
+  // live favourite writes behind the shutdown snapshot rather than making
+  // shutdown depend on the import response that itself waits for shutdown.
   const hook = `
     import fs from 'node:fs/promises';
     import path from 'node:path';
-    let release, closing = false;
+    let release, closing = false, recordWrites = 0;
     const gate = new Promise(resolve => { release = resolve; });
     process.on('message', message => {
       if (message === 'stop') { closing = true; process.emit('SIGTERM'); }
     });
     const rename = fs.rename;
     fs.rename = async (src, dest) => {
-      if (path.basename(path.dirname(dest)) === 'paipu') await gate;
+      if (path.basename(path.dirname(dest)) === 'paipu' && ++recordWrites > 2) await gate;
       await rename(src, dest);
       if (closing && path.basename(dest) === 'profile.json') setImmediate(release);
     };
@@ -318,12 +320,39 @@ test('a normal shutdown drains accepted game records, including those queued beh
   const response = await fetch(url + 'api/profile', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'import', profile: { paipu } }) });
   assert.equal((await response.json()).ok, true);
+  const ws = new WebSocket(url.replace('http:', 'ws:') + 'ws');
+  t.after(() => ws.terminate());
+  await new Promise((resolve, reject) => {
+    ws.once('open', resolve);
+    ws.once('error', reject);
+  });
+  for (const { id, paipuId } of paipu) {
+    const request = P.W().v(1, id).s(2, 'drain-' + id).s(3, paipuId).bytes();
+    const reply = new Promise((resolve) => {
+      function onMessage(data, binary) {
+        if (!binary) return;
+        const frame = P.dict(new Uint8Array(data));
+        if (frame[11] !== id) return;
+        ws.off('message', onMessage);
+        resolve(frame);
+      }
+      ws.on('message', onMessage);
+    });
+    ws.send(P.W().v(2, 20803).v(11, id).s(3, request).bytes());
+    const frame = await reply;
+    assert.equal(frame[2], 20804);
+    assert.equal(P.dict(frame[3])[1], 0);
+    const before = JSON.parse(await fs.readFile(path.join(directory, 'paipu', id + '.json'), 'utf8'));
+    assert.equal(before.collected, false);
+  }
   child.send('stop');
   assert.equal(await exited, 0);
   for (const { id, paipuId, record } of paipu) {
     const saved = JSON.parse(await fs.readFile(path.join(directory, 'paipu', id + '.json'), 'utf8'));
     assert.equal(saved.paipuId, paipuId);
     assert.equal(saved.record, record);
+    assert.equal(saved.collected, true);
+    assert.equal(saved.collectName, 'drain-' + id);
   }
 });
 
