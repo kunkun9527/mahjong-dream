@@ -1168,7 +1168,7 @@
    *
    *  During the replay, onFrame only does bookkeeping and no live push (sess.replaying); new frames are queued at the tail,
    *  otherwise "historical frames being replayed" and "new frames just produced by the engine" would interleave and scramble the client's match.
-   *  Here we walk the live array sess.handFrames by index; the engine appends as it runs, and we are done once caught up. */
+   *  Each batch walks one hand array, including appends to that hand. A replaced array is checked at ACK, then replayed from its start. */
   /** The client shows the table again: a turn frozen while the player was away gets its clock back now, not on reconnect,
    *  because login and the resync take a few seconds. */
   function playerBack(sess) {
@@ -1224,8 +1224,8 @@
     (function next() {
       if (sess.socket !== syncSocket || sess._clientSync !== sync || syncSocket.readyState !== OPEN) return;
       var sent = 0;
-      while (i < sess.handFrames.length && sent < BATCH) {
-        var f = sess.handFrames[i];
+      while (i < frames.length && sent < BATCH) {
+        var f = frames[i];
         i++;
         if (!(skipToPrepare && f[0] === RIICHI_NTF_TO_PREPARE)) {
           sync.pending++;
@@ -1237,9 +1237,9 @@
         }
         sent++;
       }
-      if (i >= sess.handFrames.length) {
-        sync.index = i; sync.frames = sess.handFrames; sync.caught = true;
-        stampLog('  [resync] replay queued, history progress ' + i + '/' + sess.handFrames.length + ' frames, took ' + (nowMs() - replayStart) + 'ms, clock still frozen');
+      if (i >= frames.length) {
+        sync.index = i; sync.frames = frames; sync.caught = true;
+        stampLog('  [resync] replay queued, history progress ' + i + '/' + frames.length + ' frames, took ' + (nowMs() - replayStart) + 'ms, clock still frozen');
         finishDelivery();
         return;
       }

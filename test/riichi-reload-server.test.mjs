@@ -284,3 +284,32 @@ test('deferred restore answers 20162 only on the originating socket and match ge
       change === 'none' ? [[20163, 89]] : [], change);
   }
 });
+
+test('replay cannot certify a new hand whose prefix replaced the cache between batches', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const session = mock.createSession();
+  t.after(() => session.destroy());
+  const ws = socket();
+  session.tableId = 1;
+  session.table = { sanma: true, self: { uid: 1, nick: 'A', head: 0, frame: 0, title: 0, bang: 0, warrior: 0, skin: 0 }, robots: [], logId: 'a', gameId: 'b' };
+  session.riichi = { engine: { setHumanPresent() {} }, matchOver: false, stop() {} };
+  session._tableClientId = 'same-page';
+  session.handFrames = [1003, 1011, 1012, 1013, 1014, 1015, 1016, 1017].map(ev => [ev, new Uint8Array()]);
+  session.resume(ws);
+  session.clientControl({ mjClientId: 'same-page' }, ws);
+  const out = mock.dispatch(session, P.W().v(2, 20162).v(11, 1).bytes());
+  assert.equal(P.dict(out[0])[2], 20163);
+  t.mock.timers.tick(150); // Queue the first batch, then advance to the next hand.
+  session.handFrames = [1001, 1003, 1021, 1022, 1023, 1024, 1025, 1026].map(ev => [ev, new Uint8Array()]);
+  for (let i = 0; i < 20; i++) t.mock.timers.tick(1);
+  const firstEnd = ws.controls.find(control => control.phase === 'end');
+  assert.ok(firstEnd);
+  assert.equal(session.ackClientSync(firstEnd, ws), false, 'the new hand has not been replayed yet');
+  assert.equal(session._needsResync, true);
+  for (let i = 0; i < 20; i++) t.mock.timers.tick(1);
+  const lastEnd = ws.controls.filter(control => control.phase === 'end').at(-1);
+  assert.notEqual(lastEnd.id, firstEnd.id);
+  assert.deepEqual(riichiEvents(ws.frames), [1003, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1003, 1021, 1022, 1023, 1024, 1025, 1026]);
+  assert.equal(session.ackClientSync(lastEnd, ws), true);
+  assert.equal(session._needsResync, false);
+});
