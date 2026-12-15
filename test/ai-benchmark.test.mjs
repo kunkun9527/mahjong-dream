@@ -42,3 +42,44 @@ test('benchmark: standard errors are clustered by seed, so copying the same posi
   assert.equal(ratioStat([samples[0]]).se, null);
   assert.equal(pairedStat([10]).lo, null);
 });
+
+import { rosterId, stylePairs, addHand } from '../tools/ai_benchmark.mjs';
+import { npcById } from '../mockjs/npc_roster.mjs';
+
+test('benchmark: four distinct warriors per layout, complement and shard invariant, uniform over 19 seeds', () => {
+  for (const n of [3, 4]) {
+    const games = [];
+    for (let seed = 11; seed < 30; seed++) {
+      for (const [rot, layout] of seatLayouts(n).entries()) {
+        const seats = layout.map((side, seat) => {
+          const npc = rosterId(seed, rot, seat);
+          assert.equal(npc, rosterId(seed, 5 - rot, seat));
+          return { seat, npc: side ? null : npc, label: side ? 'basic' : 'npc:basic',
+            place: seat + 1, delta: seat * 500 + side * 100, hands: 1, wins: 0, dealIn: 0, riichi: 0, open: 0, points: 0 };
+        });
+        assert.equal(new Set(seats.map(({ seat }) => npcById(rosterId(seed, rot, seat)).warrior)).size, n);
+        games.push({ seed, rot, seats });
+      }
+    }
+    const pairs = stylePairs(games, 'npc:basic');
+    assert.equal(Object.keys(pairs).length, 19);
+    for (const row of Object.values(pairs)) {
+      assert.equal(row.delta.n, n * 3);
+      assert.equal(row.delta.value, -100);
+      assert.equal(row.lossUpper95, 100);
+      assert.equal(row.styled.points, null);
+    }
+    assert.throws(() => stylePairs(games.slice(1), 'npc:basic'), /incomplete/);
+  }
+});
+
+test('benchmark: count double ron per winner but once for the loser, exclude closed kans and honba', () => {
+  const tally = Array.from({ length: 3 }, () => ({ hands: 0, wins: 0, tsumo: 0, dealIn: 0, riichi: 0, open: 0, points: 0 }));
+  const userInfos = tally.map((_, seat) => ({ seat, alreadyRiichi: seat === 1,
+    doorCardsInfos: [{ qiangSeat: seat === 2 ? 0 : seat }], yiFanChangeDian: [-5000, 3000, 2000][seat], changeScore: -1000 }));
+  addHand(tally, { userInfos, huSeats: [1, 2], huCardSeat: 0 });
+  assert.deepEqual(tally[0], { hands: 1, wins: 0, tsumo: 0, dealIn: 1, riichi: 0, open: 0, points: 0 });
+  assert.deepEqual(tally[1], { hands: 1, wins: 1, tsumo: 0, dealIn: 0, riichi: 1, open: 0, points: 3000 });
+  assert.equal(tally[2].open, 1);
+  assert.equal(tally[2].points, 2000);
+});

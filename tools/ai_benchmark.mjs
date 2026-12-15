@@ -1,6 +1,6 @@
 // AI difficulty head-to-head benchmark: for each seed, enumerate the balanced seat layouts of the two label groups (4-player 2:2; 3-player 2:1 and 1:2).
 //   Usage: node tools/ai_benchmark.mjs [A=intermediate] [B=basic] [seed count=40] [players=4] [east|hanchan] [starting seed=1000] [options]
-//   A / B are "labels": `level` (basic|intermediate|advanced) or `old:level`. Statistics are merged by label, not by level name.
+//   A / B are "labels": `level` (basic|intermediate|advanced) `npc:level` (balanced roster) or `old:level`. Statistics are merged by label, not by level name.
 //   `old:level` means that seat uses the decisions of the old mockjs in the --baseline directory (the old engine's aiTurn/aiClaim, applied to the same position),
 //   so new and old versions can play the same deal; an error is raised when --baseline is missing. A and B labels must not be identical.
 //   `--baseline=DIR`  root of an old worktree (e.g. 502b376 created by git worktree add)
@@ -16,6 +16,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { GameEngine } from '../mockjs/engine.mjs';
+import { npcById } from '../mockjs/npc_roster.mjs';
 import { RiichiMsg } from '../mockjs/proto_enum.mjs';
 
 const argv = process.argv.slice(2);
@@ -33,9 +34,34 @@ const tag = flags.tag || 'bench';
 
 function parseLabel(label) {
   const old = label.startsWith('old:');
-  const level = old ? label.slice(4) : label;
+  const styled = label.startsWith('npc:');
+  const level = old || styled ? label.slice(4) : label;
   if (!LEVELS.includes(level)) throw new Error(`unknown level ${label}`);
-  return { label, level, old };
+  return { label, level, old, styled };
+}
+
+// Each four consecutive IDs have distinct warriors, including across the wrap.
+// Complementary layouts keep the same roster at each seat; the policy label alone changes.
+// Use absolute seeds so sharding / merging cannot change the experiment.
+const ROTATION = [5, 17, 2, 11, 6, 9, 10, 4, 15, 13, 14, 7, 18, 16, 12, 1, 3, 8, 19];
+function rosterId(seed, rot, seat) {
+  const pair = Math.min(rot, 5 - rot);
+  return ROTATION[((seed % 19 + 19) + pair * 5 + seat) % 19];
+}
+function addHand(tally, payload) {
+  const winners = payload.huSeats || [];
+  const tsumo = winners.length === 1 && payload.huCardSeat === winners[0];
+  for (const player of payload.userInfos) {
+    const t = tally[player.seat];
+    t.hands++;
+    t.riichi += Number(player.alreadyRiichi);
+    t.open += Number(player.doorCardsInfos.some((m) => m.qiangSeat !== player.seat));
+    if (!winners.includes(player.seat)) continue;
+    t.wins++;
+    t.points += player.yiFanChangeDian; // pure hand gain, not sticks or honba
+    if (tsumo) t.tsumo++;
+  }
+  if (winners.length && !tsumo && payload.huCardSeat >= 0) tally[payload.huCardSeat].dealIn++;
 }
 
 // ---------- Statistics helpers ----------
@@ -135,7 +161,10 @@ function routeAiMethods(engine, specs, oldPrototype) {
 
 async function playOne(seed, rot, specs, timings) {
   let finalScores = null;
-  const tally = specs.map(() => ({ hands: 0, wins: 0, tsumo: 0, dealIn: 0 }));
+  const tally = specs.map((spec, seat) => ({
+    npc: spec.styled ? rosterId(seed, rot, seat) : null,
+    hands: 0, wins: 0, tsumo: 0, dealIn: 0, riichi: 0, open: 0, points: 0,
+  }));
   const engine = new GameEngine({
     players,
     startScore: players === 3 ? 35000 : 25000,
@@ -144,17 +173,10 @@ async function playOne(seed, rot, specs, timings) {
     matchLength: length,
     autoHuman: true,
     aiLevels: specs.map((s) => s.level),
+    aiStyles: tally.map((t) => t.npc ? npcById(t.npc).style : null),
     emit: (type, payload) => {
       if (type !== RiichiMsg.ENtfGameStop) return;
-      for (const t of tally) t.hands++;
-      const winners = payload.huSeats || [];
-      if (!winners.length) return;
-      const tsumo = winners.length === 1 && payload.huCardSeat === winners[0];
-      for (const w of winners) {
-        tally[w].wins++;
-        if (tsumo) tally[w].tsumo++;
-      }
-      if (!tsumo && payload.huCardSeat >= 0) tally[payload.huCardSeat].dealIn++;
+      addHand(tally, payload);
     },
     onFinish: (scores) => { finalScores = scores.slice(); },
   });
@@ -182,7 +204,8 @@ async function playOne(seed, rot, specs, timings) {
     return r;
   };
   await engine.start();
-  return { scores: finalScores || engine.players.map((p) => p.score), tally };
+  if (!finalScores || !engine.matchOver || !tally.every(t => t.hands > 0)) throw new Error(`incomplete match seed=${seed}, rot=${rot}`);
+  return { scores: finalScores, tally };
 }
 
 async function runGames() {
@@ -215,10 +238,39 @@ async function runGames() {
       });
     }
   }
-  return { meta: { schema: 3, layouts, labels: [specA.label, specB.label], players, length, seedStart: Number(seedStartArg), seeds }, games, timings };
+  return { meta: { schema: 4, layouts, labels: [specA.label, specB.label], players, length, seedStart: Number(seedStartArg), seeds }, games, timings };
 }
 
 // ---------- Summary ----------
+// A player is compared to the same physical seat with the opposite label on
+// the same initial deal. Divergent actions can of course change later hands.
+function stylePairs(games, label) {
+  const byLayout = new Map(games.map(g => [`${g.seed}:${g.rot}`, g.seats]));
+  const pairs = new Map();
+  for (const g of games) {
+    for (const a of g.seats) {
+      if (a.label !== label || !a.npc) continue;
+      const b = byLayout.get(`${g.seed}:${5 - g.rot}`)?.[a.seat];
+      if (!b || b.label === label || b.seat !== a.seat) throw new Error('incomplete NPC pair');
+      if (!pairs.has(a.npc)) pairs.set(a.npc, []);
+      pairs.get(a.npc).push({ seed: g.seed, a, b });
+    }
+  }
+  return Object.fromEntries([...pairs].map(([id, rows]) => {
+    const stats = (side) => {
+      const ratio = (field, den = 'hands') => ratioStat(rows.map(r => ({ seed: r.seed, num: r[side][field], den: r[side][den] })));
+      const points = ratio('points', 'wins');
+      return {
+        hands: ratio('wins').n, riichi: ratio('riichi'), open: ratio('open'),
+        win: ratio('wins'), dealIn: ratio('dealIn'), points: points.n ? points : null,
+        place: ratioStat(rows.map(r => ({ seed: r.seed, num: r[side].place, den: 1 }))),
+      };
+    };
+    const delta = ratioStat(rows.map(r => ({ seed: r.seed, num: r.a.delta - r.b.delta, den: 1 })));
+    return [id, { name: npcById(id).nick, styled: stats('a'), opposite: stats('b'), delta,
+      lossUpper95: delta.se === null ? null : -delta.value + 1.645 * delta.se }];
+  }));
+}
 function summarize(meta, games, timings) {
   const [la, lb] = meta.labels;
   const samples = games.flatMap((g) => g.seats.map((s) => ({ seed: g.seed, ...s })));
@@ -243,6 +295,12 @@ function summarize(meta, games, timings) {
       timing: timingSummary(timings[label] || newTiming()),
     };
     out.labels[label] = info;
+    if (meta.schema >= 4) {
+      const ratio = (field, den = 'hands') => ratioStat(mine.map(s => ({ seed: s.seed, num: s[field], den: s[den] })));
+      const points = ratio('points', 'wins');
+      Object.assign(info, { riichi: ratio('riichi'), open: ratio('open'), points: points.n ? points : null });
+      if (label.startsWith('npc:')) info.styles = stylePairs(games, label);
+    }
     lines.push(`${label.padEnd(16)} samples=${info.n} avg score delta=${fmt(info.delta)} avg place=${fmt(info.place, 3)} deal-in rate=${(info.dealIn.value * 100).toFixed(2)}%±${uncertainty(info.dealIn.se === null ? null : info.dealIn.se * 100, 2)} win rate=${(info.win.value * 100).toFixed(2)}%±${uncertainty(info.win.se === null ? null : info.win.se * 100, 2)} (hands=${info.dealIn.n})`);
     lines.push(`${''.padEnd(16)} by seat (seat:samples:mean) ${Object.entries(bySeat).map(([s, v]) => `${s}:${v.n}:${v.delta.toFixed(0)}`).join('  ')}`);
     const t = info.timing;
@@ -268,8 +326,9 @@ function writeRaw(raw, samples, summary) {
   fs.mkdirSync(outDir, { recursive: true });
   const base = path.join(outDir, `${tag}-${raw.meta.players}p-${raw.meta.seedStart}-${raw.meta.seeds}`);
   fs.writeFileSync(`${base}.json`, JSON.stringify({ ...raw, summary }, null, 1));
-  const header = 'seed,rot,seat,label,delta,place,hands,wins,tsumo,dealIn';
-  const rows = raw.games.flatMap((g) => g.seats.map((s) => [g.seed, g.rot, s.seat, s.label, s.delta, s.place, s.hands, s.wins, s.tsumo, s.dealIn].join(',')));
+  const header = 'seed,rot,seat,label,delta,place,hands,wins,tsumo,dealIn' +
+    (raw.meta.schema >= 4 ? ',npc,riichi,open,points' : '');
+  const rows = raw.games.flatMap((g) => g.seats.map((s) => [g.seed, g.rot, s.seat, s.label, s.delta, s.place, s.hands, s.wins, s.tsumo, s.dealIn, ...(raw.meta.schema >= 4 ? [s.npc, s.riichi, s.open, s.points] : [])].join(',')));
   fs.writeFileSync(`${base}.csv`, [header, ...rows].join('\n') + '\n');
   return base;
 }
@@ -312,4 +371,4 @@ console.log(`raw results: ${writeRaw(raw, samples, out)}.{json,csv}`);
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) await main();
-export { seatLayouts, ratioStat, pairedStat, routeAiMethods };
+export { seatLayouts, ratioStat, pairedStat, routeAiMethods, stylePairs, rosterId, addHand };
