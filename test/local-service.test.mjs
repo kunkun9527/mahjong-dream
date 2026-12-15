@@ -424,3 +424,21 @@ test('a static stream read error after stat fails only the affected response', {
     assert.equal((await fetch(url, { method: 'HEAD' })).status, 200);
   }
 });
+
+test('the demo serves its injected page and browser backend, not unrelated repository files', async t => {
+  const { serve } = await import('../tools/demo_settlement.mjs');
+  const server = await serve(0);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const address = 'http://127.0.0.1:' + server.address().port;
+  const page = await fetch(address + '/');
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /tools\/settlement-demo-page\.js/);
+  for (const file of ['host-mode.js', 'mock/server.js', 'tools/settlement-demo-page.js', 'StreamingAssets/Bundles/versions.json']) {
+    const asset = await fetch(address + '/' + file);
+    assert.equal(asset.status, 200, file);
+    await asset.arrayBuffer();
+  }
+  const other = await fetch(address + '/package.json');
+  await other.arrayBuffer();
+  assert.equal(other.status, 404);
+});

@@ -1,4 +1,4 @@
-// One-click settlement-title demo: serves the repo read-only on a spare port, injects tools/settlement-demo-page.js
+// One-click settlement-title demo: serves the required browser files read-only on a spare port, injects tools/settlement-demo-page.js
 // into game.html, opens Edge/Chrome with a throw-away profile and clicks into a 4P ranked match. Every win is then
 // settled as the chosen han level so its settlement animation plays. Nothing is saved to the real game profile.
 //   node tools/demo_settlement.mjs [mangan|haneman|baiman|sanbaiman|yakuman|all] [--headless] [--port=8790]
@@ -22,11 +22,24 @@ const VIEW = { width: 1280, height: 720 };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
   '.css': 'text/css', '.png': 'image/png', '.wasm': 'application/wasm', '.ico': 'image/x-icon' };
 
-function serve() {
+const demoFiles = new Set(['game.html', 'host-mode.js', 'clock-bridge.js', 'offline-patch.js', 'web-host.js',
+  'modifier.js', 'spark-md5.js', 'tools/settlement-demo-page.js', 'mock/data.js', 'mock/empty.json',
+  'mock/proto.js', 'mock/riichi.js', 'mock/server.js', 'mock/userdata.js']);
+const demoAssets = new Set(['Build_intl', 'StreamingAssets', 'TemplateData']);
+
+export function serve(port = PORT) {
   const server = http.createServer((req, res) => {
-    const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    const file = path.join(ROOT, rel === '/' ? 'game.html' : rel);
-    if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
+    let rel, file;
+    try {
+      rel = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+      file = path.join(ROOT, rel === '/' ? 'game.html' : rel);
+      const key = path.relative(ROOT, file).split(path.sep).join('/');
+      if (!demoFiles.has(key) && !demoAssets.has(key.split('/')[0])) {
+        res.writeHead(404);
+        return res.end();
+      }
+      if (path.relative(file, fs.realpathSync(file)) !== '') { res.writeHead(404); return res.end(); }
+    } catch { res.writeHead(404); return res.end(); }
     fs.readFile(file, (error, data) => {
       if (error) { res.writeHead(404); return res.end(); }
       const headers = { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' };
@@ -35,10 +48,10 @@ function serve() {
         headers['Content-Encoding'] = 'br';
         headers['Content-Type'] = 'application/wasm';
       }
-      if (rel === '/game.html' || rel === '/') {
+      if (file === path.join(ROOT, 'game.html')) {
         const html = data.toString('utf8');
         const tag = '<script src="tools/settlement-demo-page.js"></script>';
-        if (!html.includes('</head>')) throw new Error('game.html has no </head>');
+        if (!html.includes('</head>')) { res.writeHead(500); return res.end('Missing game page header'); }
         data = Buffer.from(html.replace('</head>', `${tag}\n</head>`));
       }
       res.writeHead(200, headers);
@@ -47,7 +60,7 @@ function serve() {
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(PORT, '127.0.0.1', () => resolve(server));
+    server.listen(port, '127.0.0.1', () => resolve(server));
   });
 }
 
@@ -156,4 +169,6 @@ async function main() {
   stop();
 }
 
-main().catch((error) => { console.error(`[demo] ${error.message}`); process.exit(1); });
+if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))) {
+  main().catch((error) => { console.error(`[demo] ${error.message}`); process.exit(1); });
+}
