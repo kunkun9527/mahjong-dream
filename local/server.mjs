@@ -58,6 +58,8 @@ await import('../mock/server.js');
 const mock = globalThis.__mj.server;
 mock.quiet(process.env.MJ_DEBUG !== '1');
 
+let closing = false;
+const pendingEdits = new Set();
 let saveTimer = null;
 let saveChain = Promise.resolve();
 /** Write the current profile now; queued after earlier writes so the newest snapshot lands last. */
@@ -69,6 +71,7 @@ function saveNow() {
   return write;
 }
 function persistSoon() {
+  if (closing) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveNow().catch((error) => console.error('[local] Save failed:', error));
@@ -224,8 +227,12 @@ async function handleProfileApi(request, response) {
   let body;
   try { body = await readJson(request); }
   catch (error) { return send(400, { ok: false, error: error.message }); }
-  try { send(200, { ok: true, result: await profileHost.handle(body) }); }
+  if (closing) return send(503, { ok: false, error: 'Server is stopping' });
+  const edit = profileHost.handle(body);
+  pendingEdits.add(edit);
+  try { send(200, { ok: true, result: await edit }); }
   catch (error) { send(400, { ok: false, error: error.message }); }
+  finally { pendingEdits.delete(edit); }
 }
 
 /** A bounded diagnostic tail, not a profile/network-payload endpoint. */
@@ -345,6 +352,7 @@ websocketServer.on('connection', (websocket) => {
   console.log('[local] Game page connected');
 
   websocket.on('message', (data, isBinary) => {
+    if (closing) return;
     if (!isBinary) {
       if (data.length <= 1024) {
         try { session.clientControl(JSON.parse(data.toString()), adapter); }
@@ -413,11 +421,32 @@ server.listen(port, host, () => {
 });
 
 async function shutdown() {
-  await saveNow().catch((error) => console.error('[local] Save failed:', error));
   server.close();
   websocketServer.close();
+  clearTimeout(awayTimer);
+  clearTimeout(saveTimer);
+  session.suspend();
+  await Promise.allSettled(pendingEdits);
+  // Capture the frozen clock before detaching its engine. Editor commits may
+  // enqueue game-record writes separately from the profile save.
+  const finalSave = saveNow();
+  session.destroy();
+  await finalSave.catch((error) => console.error('[local] Save failed:', error));
+  let tail;
+  do {
+    tail = paipuChain;
+    await tail.catch((error) => console.error('[local] Game record save failed:', error));
+  } while (tail !== paipuChain);
   if (logStream && !logStream.destroyed) await new Promise((resolve) => logStream.end(resolve));
 }
 
-process.once('SIGINT', () => void shutdown().finally(() => process.exit(0)));
-process.once('SIGTERM', () => void shutdown().finally(() => process.exit(0)));
+function stop() {
+  if (closing) return;
+  closing = true;
+  void shutdown().then(() => process.exit(0), error => {
+    console.error('[local] Shutdown failed:', error);
+    process.exit(1);
+  });
+}
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);

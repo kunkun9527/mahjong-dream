@@ -283,3 +283,43 @@ test('the local service declares the node host; the save-edit API writes to disk
     await stopService(child, directory);
   }
 });
+
+test('a normal shutdown drains accepted game records, including those queued behind the last profile write', { timeout: 15_000 }, async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mj-shutdown-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  // Place the first record rename behind the shutdown snapshot, without any wall-clock sleeps.
+  const hook = `
+    import fs from 'node:fs/promises';
+    import path from 'node:path';
+    let release, closing = false;
+    const gate = new Promise(resolve => { release = resolve; });
+    process.on('message', message => {
+      if (message === 'stop') { closing = true; process.emit('SIGTERM'); }
+    });
+    const rename = fs.rename;
+    fs.rename = async (src, dest) => {
+      if (path.basename(path.dirname(dest)) === 'paipu') await gate;
+      await rename(src, dest);
+      if (closing && path.basename(dest) === 'profile.json') setImmediate(release);
+    };
+  `;
+  const { child, url } = await startService(directory, {
+    NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(hook).toString('base64'),
+  });
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  t.after(async () => {
+    if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL');
+    await exited;
+  });
+  const paipu = [12, 13].map(id => ({ id, paipuId: 'record-' + id, record: 'AQID', summary: { users: [] } }));
+  const response = await fetch(url + 'api/profile', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'import', profile: { paipu } }) });
+  assert.equal((await response.json()).ok, true);
+  child.send('stop');
+  assert.equal(await exited, 0);
+  for (const { id, paipuId, record } of paipu) {
+    const saved = JSON.parse(await fs.readFile(path.join(directory, 'paipu', id + '.json'), 'utf8'));
+    assert.equal(saved.paipuId, paipuId);
+    assert.equal(saved.record, record);
+  }
+});
