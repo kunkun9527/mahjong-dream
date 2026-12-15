@@ -1653,8 +1653,17 @@
       return [];
     }
     var d = {};
-    for (var i = 0; i < fields.length; i++) d[fields[i][0]] = fields[i][2];
+    for (var i = 0; i < fields.length; i++) {
+      var field = fields[i], key = field[0];
+      // The schema-free codec also returns wide integers. Only unambiguous,
+      // representable routing values can enter the handler and JSON diagnostic paths.
+      if (key === 2 || key === 11) {
+        if (d[key] !== undefined || field[1] !== 0 || !Number.isSafeInteger(field[2]) || field[2] < 0) return [];
+      } else if (key === 3 && (d[key] !== undefined || field[1] !== 2)) return [];
+      d[key] = field[2];
+    }
     var mid = d[2];
+    if (!mid || mid >= Number.MAX_SAFE_INTEGER) return [];
     var seq = d[11] || 0;
     var payload = (d[3] instanceof Uint8Array) ? d[3] : new Uint8Array(0);
     if (d[29] instanceof Uint8Array) sess.version = P.fromUtf8(d[29]);

@@ -99,3 +99,22 @@ test('virtual transport stops a multi-frame response if the first callback close
   t.mock.timers.tick(1);
   assert.deepEqual(seen, [20010], 'no frame may be delivered after close begins in a previous callback');
 });
+
+test('wrapper shape is validated before dispatch, sequence accounting and logging', t => {
+  const session = mock.createSession();
+  const before = [session.lastSeq, session.version, session.counter];
+  let decoded;
+  const original = P.parse;
+  const raw = new Uint8Array();
+  t.mock.method(P, 'parse', input => input === raw ? decoded : original(input));
+  for (decoded of [
+    [], [[2, 0, 20019], [11, 0, 7n]], [[2, 0, 20019n]],
+    [[2, 0, 20019], [2, 0, 20019]], [[2, 0, 20019], [3, 0, 0]],
+    [[2, 0, 20019], [11, 2, new Uint8Array()]],
+  ]) {
+    assert.deepEqual(mock.dispatch(session, raw), []);
+    assert.deepEqual([session.lastSeq, session.version, session.counter], before);
+  }
+  decoded = [[2, 0, 20019], [11, 0, 7]];
+  assert.equal(P.dict(mock.dispatch(session, raw)[0])[11], 7);
+});
