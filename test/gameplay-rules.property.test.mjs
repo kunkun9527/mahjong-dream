@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from './helpers/gameplay-property.mjs';
 import { engineFixture, tiles } from './helpers/riichi-fixtures.mjs';
-import { calcWin } from '../mockjs/ai.mjs';
+import { calcWin, furoGroupStr } from '../mockjs/ai.mjs';
 import { RiichiMsg, LiuJuType } from '../mockjs/proto_enum.mjs';
 
 const integer = (random, n) => Math.floor(random() * n);
@@ -147,5 +147,106 @@ test('property: formal tenpai rejects a fifth copy in one’s own tiles, not a w
       engine.players[1].discards = [foreignKind + 1, foreignKind + 2, foreignKind + 3];
       assert.equal(engine.isFormalTenpaiHand([exhaustedOwn], melds), false);
       assert.equal(engine.isFormalTenpaiHand([foreignKind + 4], melds), true);
+    } });
+});
+
+test('property: closed kan preserves red dora independently of physical order without mutating the meld', async () => {
+  await property({ seed: 0x71A07, samples: 60,
+    generate(random) {
+      const order = [251, 252, 253, 254];
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = integer(random, i + 1);
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      return { order, red: 251 + integer(random, 4) };
+    },
+    shrink: (s) => s.order[3] === s.red ? [] : [{ ...s, order: [...s.order.filter(x => x !== s.red), s.red] }],
+    check({ order, red }) {
+      const hand = [321, 331, 341, 361, 371, 381, 332, 342, 351, 221, 222];
+      const aka = new Set([red]);
+      const reference = { type: 'ankan', tiles: [red, ...order.filter(x => x !== red)] };
+      const actual = { type: 'ankan', tiles: order.slice() };
+      const opts = { roundWind: 1, seatWind: 2 };
+      assert.equal(furoGroupStr(actual, aka), furoGroupStr(reference, aka));
+      const result = calcWin(hand, [actual], aka, opts);
+      assert.equal(result.yaku['赤ドラ'], '1飜');
+      assert.deepEqual(result, calcWin(hand, [reference], aka, opts));
+      assert.deepEqual(actual.tiles, order);
+    } });
+});
+
+test('property: rinshan is awarded exactly once from kan or North pull, never together with haitei', async () => {
+  await property({ seed: 0x71A08, samples: 64,
+    generate: random => ({ northOnly: random() < 0.5, seat: 1 + integer(random, 2), remain: integer(random, 3), northCopy: 1 + integer(random, 4) }),
+    shrink: (s) => s.remain ? [{ ...s, remain: 0 }] : [],
+    check({ northOnly, seat, remain, northCopy }) {
+      const { engine } = engineFixture({ players: 3 });
+      const p = engine.players[seat];
+      p.hand = [321, 331, 341, 332, 342, 351, 361, 371, 381, 292, 291];
+      p.melds = [{ type: northOnly ? 'pon' : 'kan', tiles: northOnly ? [211, 212, 213] : [211, 212, 213, 214], from: 0 },
+        { type: 'babei', tiles: [440 + northCopy] }];
+      p.menzen = false;
+      p.rinshan = true;
+      p.drawnTile = p.hand.at(-1);
+      engine.remain = remain;
+      const opts = engine.winOpts(p, false);
+      const result = calcWin(p.hand, p.melds, engine.akaSet, opts);
+      assert.equal(opts.haidi, false);
+      assert.equal(result.yaku['嶺上開花'], '1飜');
+      assert.equal(result.yaku['海底摸月'], undefined);
+      assert.equal(result.han, 1);
+    } });
+});
+
+test('property: rejected ron does not roll back a pending riichi deposit or remove robbery tiles', async () => {
+  await property({ seed: 0x71A09, samples: 64,
+    generate(random) {
+      const n = count(random);
+      return { n, loser: integer(random, n), stickCount: integer(random, 4) + 1, robbed: random() < 0.5, copy: integer(random, 4) + 1 };
+    },
+    shrink: (s) => s.stickCount > 1 ? [{ ...s, stickCount: 1 }] : [],
+    async check({ n, loser, stickCount, robbed, copy }) {
+      const { engine, frames } = engineFixture({ players: n });
+      const donor = engine.players[loser];
+      const card = 410 + copy;
+      engine.riichiSticks = stickCount;
+      donor.riichi = true;
+      donor.riichiPending = true;
+      donor.score -= 1000;
+      donor.hand = [card];
+      donor.drawnTile = card;
+      const score = donor.score;
+      await assert.rejects(engine.winRons([(loser + 1) % n], loser, card, {}, { robbed }), /invalid ron/);
+      assert.equal(engine.riichiSticks, stickCount);
+      assert.equal(donor.riichiPending, true);
+      assert.equal(donor.riichi, true);
+      assert.equal(donor.score, score);
+      assert.deepEqual(donor.hand, [card]);
+      assert.equal(donor.drawnTile, card);
+      assert.equal(frames.length, 0);
+    } });
+});
+
+test('property: composite yakuman pao only splits the liable component and charges honba once', async () => {
+  await property({ seed: 0x71A0A, samples: 80,
+    generate(random) {
+      const n = count(random);
+      return { n, winner: 1 + integer(random, n - 1), other: random() < 0.5, honba: 1 + integer(random, 8), extra: random() < 0.5 };
+    },
+    shrink: (s) => s.honba > 1 ? [{ ...s, honba: 1 }] : [],
+    async check({ n, winner, other, honba, extra }) {
+      const { engine } = engineFixture({ players: n, maxHands: 1, scores: Array(n).fill(100_000) });
+      const liable = other ? Array.from({ length: n }, (_, i) => i).find(i => i !== winner && i !== 0) : 0;
+      engine.honba = honba;
+      engine.players[winner].pao.daisangen = liable;
+      const ten = extra ? 64000 : 32000;
+      const win = { isAgari: true, hasYaku: true, han: 0, fu: 0, ten, yakuman: extra ? 2 : 1, yaku: { '大三元': '役満', ...(extra ? { '字一色': '役満' } : {}) } };
+      await engine.endHand({ type: 'ron', loser: 0, winners: [winner], card: 411, wins: new Map([[winner, win]]) });
+      const bonus = 100 * (n - 1) * honba;
+      const expected = Array(n).fill(100000);
+      expected[winner] += ten + bonus;
+      expected[0] -= ten - (other ? 16000 : 0);
+      expected[liable] -= bonus + (other ? 16000 : 0);
+      assert.deepEqual(engine.scores, expected);
     } });
 });
