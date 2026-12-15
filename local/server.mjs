@@ -136,6 +136,14 @@ const MIME = new Map([
   ['.unityweb', 'application/octet-stream'],
 ]);
 
+// Only the files consumed by the launch pages and their public assets are served.
+const publicFiles = new Set(['index.html', 'game.html', 'README.md', 'README_CN.md',
+  'clock-bridge.js', 'offline-patch.js', 'spark-md5.js', 'web-host.js', 'modifier.js', 'mock/empty.json']);
+const assetFolders = new Set(['Build_intl', 'StreamingAssets', 'TemplateData']);
+function isPublicFile(file) {
+  const relative = path.relative(root, file).split(path.sep).join('/');
+  return publicFiles.has(relative) || assetFolders.has(relative.split('/')[0]);
+}
 function localPath(url) {
   let pathname;
   try { pathname = decodeURIComponent(new URL(url, 'http://127.0.0.1').pathname); }
@@ -152,7 +160,13 @@ async function sendStatic(request, response) {
     return;
   }
   let stat;
-  try { stat = await fsp.stat(file); }
+  try {
+    if (!isPublicFile(file) || path.relative(file, await fsp.realpath(file)) !== '') {
+      response.writeHead(404).end('Not found');
+      return;
+    }
+    stat = await fsp.stat(file);
+  }
   catch {
     response.writeHead(404).end('Not found');
     return;

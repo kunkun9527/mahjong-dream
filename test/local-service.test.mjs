@@ -326,3 +326,13 @@ test('a normal shutdown drains accepted game records, including those queued beh
     assert.equal(saved.record, record);
   }
 });
+
+test('local service restricts the file surface', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mj-surface-'));
+  const { child, url } = await startService(directory);
+  t.after(() => stopService(child, directory));
+  const status = async path => (await fetch(url + path, { method: 'HEAD' })).status;
+  assert.equal(await status('game.html'), 200);
+  assert.equal(await status('mock/empty.json'), 200);
+  assert.equal(await status('package.json'), 404);
+});
