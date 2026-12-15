@@ -11,7 +11,8 @@ function element(tag) {
   return { tagName: tag.toUpperCase(), style: {}, children: [], id: '', textContent: '', appendChild(child) { this.children.push(child); }, setAttribute() {} };
 }
 
-function load(clock, mode = 'node') {
+function load(clock, mode = 'node', backendReady = true) {
+  const logs = [];
   const sockets = [], fetches = [], visibilityCalls = [];
   const events = new Map();
   const timers = new Map();
@@ -42,12 +43,13 @@ function load(clock, mode = 'node') {
     __mjHost: { setPageVisible(visible) { visibilityCalls.push(visible); return Promise.resolve(visible); } },
     fetch(url) { fetches.push(String(url)); return Promise.resolve({}); },
     addEventListener(name, fn) { events.set(name, fn); } };
+  if (mode === 'browser' && backendReady) win.__mj = { server: { FakeWebSocket: FakeWS } };
   const context = vm.createContext({
     window: win,
     document,
     location: { href: 'http://127.0.0.1:8765/game.html', protocol: 'http:', host: '127.0.0.1:8765', search: '' },
     navigator: {},
-    console: { log() {}, warn() {}, error() {} },
+    console: { log(...args) { logs.push(args.join(" ")); }, warn() {}, error() {} },
     setTimeout(fn, ms) { const id = ++seq; timers.set(id, { fn, at: now + (ms || 0) }); return id; },
     clearTimeout(id) { timers.delete(id); },
     setInterval(fn) { const id = ++seq; timers.set(id, { fn, at: now + 500, every: 500 }); return id; },
@@ -62,7 +64,7 @@ function load(clock, mode = 'node') {
   const socket = new win.WebSocket('ws://riichi_proxy/game');
   const overlay = () => context.window.__mjmock.overlay;
   return {
-    socket, fetches, visibilityCalls,
+    socket, fetches, visibilityCalls, logs, win,
     visibility(hidden) { document.hidden = hidden; events.get('visibilitychange')?.(); },
     focus(focused) { events.get(focused ? 'focus' : 'blur')?.(); },
     advance(ms) {
@@ -173,4 +175,14 @@ test('if the connection never comes back, the banner stays and shows the elapsed
   assert.equal(app.banner().visible, true, 'after 20 seconds the disconnect banner should still stay');
   assert.match(app.banner().text, /Still not connected/);
   assert.equal(app.banner().seconds, 'Waited 21 seconds');
+});
+
+test('the browser host never falls back to a native game socket and reports the actual transport', () => {
+  assert.throws(() => load(undefined, 'browser', false), /in-page backend/i);
+  for (const mode of ['browser', 'node']) {
+    const app = load(undefined, mode);
+    app.socket.emit('open');
+    assert.doesNotMatch(app.logs.join('\n'), /riichi_proxy/);
+    assert.match(app.logs.join('\n'), mode === 'browser' ? /in-page/ : /127\.0\.0\.1:8765\/ws/);
+  }
 });

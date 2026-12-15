@@ -162,14 +162,13 @@
   var NativeWS = window.WebSocket;
   var gameSocket = null;
   function PatchedWS(url, protocols) {
-    var orig = url;
     var isGame = /riichiproxy|mahjongproxy|riichi_proxy/i.test(String(url));
     var target = isGame ? LOCAL_WS : url;
     if (!isGame && !localUrl(url)) throw new Error('Offline mode blocked external WebSocket: ' + url);
     var InPage = isGame && window.__mjHostMode !== 'node' && window.__mj && window.__mj.server && window.__mj.server.FakeWebSocket;
+    if (isGame && window.__mjHostMode !== 'node' && !InPage) throw new Error('Offline in-page backend is not ready');
     var Socket = InPage || NativeWS;
     var ws = protocols === undefined ? new Socket(target) : new Socket(target, protocols);
-    if (isGame) console.log(InPage ? '[offline] game WS handed to in-page backend' : '[offline] game WS connected to local server:', target);
     ws.binaryType = 'arraybuffer';
     var _send = ws.send.bind(ws);
     ws.send = function (d) {
@@ -198,7 +197,7 @@
     });
     ws.addEventListener('open', function () {
       if (isGame) ws.send(JSON.stringify({ mjClientId: clientInstance }));
-      console.log('[offline] WS connected', url);
+      if (isGame) console.log('[offline] game WS connected', InPage ? 'in-page backend' : LOCAL_WS.split('?')[0]);
     });
     ws.addEventListener('error', function (e) { console.warn('[offline] WS error', e.message || 'transport-error'); });
     ws.addEventListener('close', function (e) {
