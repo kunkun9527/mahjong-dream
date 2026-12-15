@@ -229,7 +229,7 @@
   var nativeFetch = window.fetch && window.fetch.bind(window);
   if (nativeFetch) {
     window.fetch = function (input, init) {
-      var url = (typeof input === 'string') ? input : (input && input.url) || '';
+      var url = (typeof input === 'string') ? input : (input && input.url) || String(input);
       var assetUrl = localAssetUrl(url);
       if (assetUrl) return nativeFetch(assetUrl, init);
       if (!localUrl(url)) {
@@ -246,7 +246,7 @@
   XMLHttpRequest.prototype.open = function (m, u) {
     var args = Array.prototype.slice.call(arguments);
     var assetUrl = localAssetUrl(u);
-    this._mjOfflineBlocked = typeof u === 'string' && !assetUrl && !localUrl(u);
+    this._mjOfflineBlocked = !assetUrl && !localUrl(u);
     this._mjAsset = !!assetUrl;
     if (assetUrl) {
       args[1] = assetUrl;

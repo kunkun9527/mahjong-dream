@@ -59,7 +59,7 @@ function loadPatch(path = '/game.html') {
     window: win, document, navigator: {}, console: { log() {}, warn() {}, error() {} },
     location: new URL(path, 'http://127.0.0.1:8765'),
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, XMLHttpRequest: XHR,
-    Element: class { setAttribute() {} }, HTMLScriptElement: class {}, URL, URLSearchParams, Promise, Object, Array, String, Math, Date, Symbol,
+    Element: class { setAttribute() {} }, HTMLScriptElement: class {}, Response, URL, URLSearchParams, Promise, Object, Array, String, Math, Date, Symbol,
   });
   context.window.window = context.window;
   vm.runInContext(read('offline-patch.js').toString(), context);
@@ -91,4 +91,16 @@ test('a game hosted below the origin root uses the same derived voice assets', (
   new context.XMLHttpRequest().open('GET', base + 'playerassets.json');
   assert.deepEqual(fetched, [base + 'versions.mj.json?cache=1', base + 'versions.mj.json']);
   assert.deepEqual(opened, [base + 'versions.mj.json', base + 'playerassets.json']);
+});
+
+test('URL objects use the same offline remap and stub as strings, without using the network', async () => {
+  const { win, context, fetched, opened } = loadPatch();
+  const manifest = new URL('http://127.0.0.1:8765/StreamingAssets/Bundles/versions.json');
+  await win.fetch(manifest);
+  new context.XMLHttpRequest().open('GET', manifest);
+  const stub = new URL('https://example.invalid/offline-fixture');
+  await win.fetch(stub);
+  new context.XMLHttpRequest().open('GET', stub);
+  assert.deepEqual(fetched, ['http://127.0.0.1:8765/StreamingAssets/Bundles/versions.mj.json']);
+  assert.deepEqual(opened, [...fetched, 'http://127.0.0.1:8765/mock/empty.json']);
 });
