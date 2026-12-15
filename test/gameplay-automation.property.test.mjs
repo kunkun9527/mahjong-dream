@@ -36,3 +36,116 @@ test('internal state: an invalid int32 flag cannot authorize actions or partiall
     },
   });
 });
+
+// The actual screenshot has no event timeline. Vary the timeline independently
+// of the final 13 tiles: a pair acquired later cannot make a prior discard callable.
+test('property: two dragons, timing of the pair, live switch and previous-page settings', async t => {
+  mockDecisionTimers(t);
+  await property({
+    seed: 0xc05577, samples: 160,
+    generate(random, i) {
+      return {
+        from: random() < .5 ? 1 : 2, kind: i % 2 ? 45 : 47, copy: random() < .5 ? 3 : 4,
+        missing: Math.floor(i / 2) % 2 === 1, mode: Math.floor(i / 4) % 5,
+        remain: 1 + Math.floor(random() * 19), selfFuriten: random() < .5,
+      };
+    },
+    shrink: x => [
+      ...(x.copy === 4 ? [{ ...x, copy: 3 }] : []), ...(x.from === 2 ? [{ ...x, from: 1 }] : []),
+      ...(x.remain > 1 ? [{ ...x, remain: 1 }] : []), ...(x.selfFuriten ? [{ ...x, selfFuriten: false }] : []),
+    ],
+    async check({ from, kind, copy, missing, mode, remain, selfFuriten }) {
+      const { session, engine, events, set } = controls(3);
+      const player = engine.players[0], face = kind * 10, tile = face + copy;
+      player.hand = tiles('234556789s5577z');
+      if (missing) player.hand[player.hand.indexOf(face + 2)] = 111;
+      player.tempFuriten = selfFuriten;
+      engine.akaSet.add(351);
+      engine.players[from].discards = [tile];
+      engine.players[from].discardKinds.add(kind);
+      engine.remain = remain;
+      engine.aiClaim = () => null;
+      engine.continueAfterNoClaim = async () => {};
+      engine.emit = session.send.bind(session);
+      engine.deferHumanClock = true;
+      if (mode === 1) set({ 0: 1, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0 });
+      if (mode >= 2) set({ 0: 1, 1: 1, 2: 1, 3: 0, 4: 0, 5: 0 });
+      if (mode === 3) session.resetClientSettings();
+      const done = engine.discard(from, tile, A.Normal);
+      try {
+        const play = events.find(([type]) => type === M.ENtfPlayCard)[1];
+        assert.deepEqual(play.userInfos[0].canQiangActions ?? [], missing ? [] : [A.Peng, A.Guo]);
+        await Promise.resolve(); // waitHuman opens and may schedule its automatic microtask
+        if (mode === 4) set({ 2: 0 });
+        await Promise.resolve();
+        if (!missing && mode !== 2) {
+          assert.equal(engine._pending?.kind, 'claim');
+          t.mock.timers.tick(35_000);
+          assert.equal(engine.humanTime().elapsedMs, 0);
+          assert.ok(engine.markHumanReady(engine.humanTime().id));
+          t.mock.timers.tick(777);
+          session.handleClient(M.EReqQiangCard, encodeMsg('ReqQiangCard', { action: A.Guo }));
+          assert.equal(events.find(([type]) => type === M.ERspQiangCard)[1].result ?? 0, R.Succ);
+        }
+        assert.equal(engine._pending, null);
+        await done;
+        const passes = events.filter(([type, data]) => type === M.ENtfQiangCard && data.action === A.Guo);
+        assert.equal(passes.length, missing ? 0 : 1);
+        assert.equal(engine.humanClockState(), null);
+        assert.equal(player.timeBank, 20);
+      } finally { engine.cancelPending(); }
+    },
+  });
+});
+
+test('property: draw and claim share the bank but not deadlines, ready markers or disconnected time', async t => {
+  mockDecisionTimers(t);
+  await property({
+    seed: 0xbadbe7, samples: 120,
+    generate(random) {
+      return {
+        sanma: random() < .5,
+        waits: Array.from({ length: 2 + Math.floor(random() * 4) }, () => ({
+          first: Math.floor(random() * 5100), offline: Math.floor(random() * 125000), last: Math.floor(random() * 2700),
+        })),
+      };
+    },
+    async check({ sanma, waits }) {
+      const { engine } = engineFixture({ players: sanma ? 3 : 4 });
+      engine.deferHumanClock = true;
+      const player = engine.players[0];
+      let bank = 20000, prev = 0;
+      try {
+        for (const [i, { first, offline, last }] of waits.entries()) {
+          const draw = i % 2 === 0, base = i === 0 ? 8 : 5;
+          player.hand = tiles('234556789s5577z');
+          if (draw) {
+            player.hand.push(111);
+            player.drawnTile = 111;
+            engine.expectDraw(0, true, [A.Normal], [], base);
+          } else engine.expectClaim(0, 1, 453, [A.Peng, A.Guo]);
+          const done = engine.waitHuman(draw ? 'draw' : 'claim');
+          const id = engine.humanClockState().id;
+          assert.ok(id > prev);
+          assert.equal(engine.markHumanReady(prev), false);
+          assert.ok(engine.markHumanReady(id));
+          t.mock.timers.tick(first);
+          engine.setHumanPresent(false);
+          t.mock.timers.tick(offline);
+          assert.equal(engine.humanTime().elapsedMs, first);
+          assert.equal(engine.submitClaim({ action: A.Guo }), R.Fail_InvalidSequence);
+          engine.setHumanPresent(true);
+          assert.equal(engine.markHumanReady(id), false);
+          t.mock.timers.tick(last);
+          const result = draw ? engine.submitDraw({ action: A.Normal, card: 111 }) : engine.submitClaim({ action: A.Guo });
+          assert.equal(result, R.Succ);
+          await done;
+          bank -= Math.max(0, first + last - base * 1000);
+          assert.ok(Math.abs(player.timeBank * 1000 - bank) < 1e-6);
+          assert.equal(engine.humanClockState(), null);
+          prev = id;
+        }
+      } finally { engine.cancelPending(); }
+    },
+  });
+});

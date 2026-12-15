@@ -33,7 +33,8 @@ export async function property({ seed, samples, generate, check, shrink = reduce
   const scale = Number(process.env.MJ_PROP_SCALE ?? 1);
   if (!Number.isSafeInteger(scale) || scale < 1 || !Number.isSafeInteger(samples) || samples < 1)
     throw new Error('MJ_PROP_SCALE and samples must be positive integers');
-  const start = performance.now();
+  // The decision-clock fixtures deliberately mock performance.now().
+  const start = process.hrtime.bigint();
   for (let i = 0; i < samples * scale; i++) {
     const caseSeed = (seed + Math.imul(i, 0x9e3779b9)) >>> 0;
     let sample;
@@ -46,7 +47,8 @@ export async function property({ seed, samples, generate, check, shrink = reduce
       // Never replace the original failure by a different invalid-input error.
       search: while (attempts < 128 && sample !== undefined) {
         for (const next of shrink(structuredClone(sample))) {
-          if (++attempts > 128) break search;
+          if (attempts >= 128) break search;
+          attempts++;
           const id = inspect(next, { depth: null, maxArrayLength: null });
           if (seen.has(id)) continue;
           seen.add(id);
@@ -64,5 +66,5 @@ export async function property({ seed, samples, generate, check, shrink = reduce
       throw new Error(`seed=${seed} index=${i} caseSeed=${caseSeed} shrink=${attempts} minimal=${inspect(sample, { depth: null, maxArrayLength: null })}`, { cause });
     }
   }
-  console.log(`property seed=${seed} samples=${samples * scale} ms=${(performance.now() - start).toFixed(2)}`);
+  console.log(`property seed=${seed} samples=${samples * scale} ms=${(Number(process.hrtime.bigint() - start) / 1e6).toFixed(2)}`);
 }
