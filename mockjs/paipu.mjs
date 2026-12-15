@@ -110,20 +110,30 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
     }
   };
 
+  // Share strings are also user-entered as "id@seat". Preserve every valid
+  // existing link, and make even an older colliding record independently
+  // addressable without editing or deleting the source file during recovery.
+  function recoverLink(entry, reserved) {
+    const base = 'mjrecovered' + entry.id.toString(36);
+    let candidate = base;
+    for (let i = 1; reserved.has(candidate); i++) candidate = base + 'x' + i;
+    entry.paipuId = candidate;
+    reserved.add(candidate);
+  }
+
   function setAll(next) {
     const byId = new Map();
     for (const value of next || []) {
       const entry = normalizePaipuEntry(value);
       if (entry) byId.set(entry.id, entry);
     }
-    const shareIds = new Set();
-    list = [...byId.values()].sort((a, b) => b.id - a.id).filter((entry) => {
-      // Only the newest is addressable by the unchanged 20901 share ID.
-      // Don't delete a historical duplicate from physical storage during load.
-      if (shareIds.has(entry.paipuId)) return false;
-      shareIds.add(entry.paipuId);
-      return true;
-    });
+    list = [...byId.values()].sort((a, b) => b.id - a.id);
+    const reserved = new Set(list.map(entry => entry.paipuId));
+    const seen = new Set();
+    for (const entry of list) {
+      if (seen.has(entry.paipuId) || /[@\s]/.test(entry.paipuId)) recoverLink(entry, reserved);
+      seen.add(entry.paipuId);
+    }
     lastId = list.reduce((max, entry) => Math.max(max, entry.id), lastId);
   }
 
@@ -170,6 +180,9 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
       lastId = id;
       const entry = normalizePaipuEntry({ id, paipuId: paipuId || `mj${id.toString(36)}`, time: Math.floor(id / 1000), summary, record });
       if (!entry) throw new TypeError('Invalid game record');
+      if (/[@\s]/.test(entry.paipuId) || list.some(row => row.paipuId === entry.paipuId)) {
+        recoverLink(entry, new Set(list.map(row => row.paipuId)));
+      }
       revision++;
       list.unshift(entry);
       trim(persist(() => save(entry), `save ${id}`));

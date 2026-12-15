@@ -454,16 +454,34 @@ test('a corrupt persisted row cannot poison the valid game-record list or its ne
 });
 
 
-test('ambiguous replay IDs in old disk or browser rows keep the already-addressable newest record only', () => {
-  const older = transferableEntry(1, { paipuId: 'shared' });
+test('ambiguous share IDs preserve both the newest link and each older record under a distinct link', () => {
+  const older = transferableEntry(1, { paipuId: 'shared', collected: true, collectName: 'legacy' });
   const newer = transferableEntry(2, { paipuId: 'shared' });
-  const independent = transferableEntry(3);
+  const independent = transferableEntry(3, { paipuId: 'mjrecovered1' });
   for (const values of [[older, newer, independent], [independent, newer, older]]) {
     const deleted = [];
     const store = createPaipuStore({ entries: values, remove: (id) => deleted.push(id) });
-    assert.deepEqual(store.list({}).map((row) => row.id), [3, 2]);
+    assert.deepEqual(store.list({}).map((row) => row.id), [3, 2, 1]);
     assert.equal(store.get('shared').id, 2);
+    assert.equal(store.get('mjrecovered1').id, 3);
+    const archived = store.list({ condition: -2 })[0];
+    assert.equal(store.get(archived.paipuId).collectName, 'legacy');
+    assert.equal(store.get(archived.paipuId).id, 1);
+    assert.equal(older.paipuId, 'shared');
+    assert.deepEqual(createPaipuStore({ entries: store.exportAll() }).exportAll(), store.exportAll());
     assert.doesNotThrow(() => store.validateReplacement(store.exportAll()));
     assert.deepEqual(deleted, [], 'do not delete a historical duplicate from physical storage on read');
   }
+});
+
+test('newly finished matches cannot shadow a stored share ID or export unaddressable links', () => {
+  const store = createPaipuStore({ entries: [transferableEntry(1, { paipuId: 'shared' })] });
+  for (const bad of ['shared', 'bad@3', 'contains space']) {
+    const added = store.add({ ...transferableEntry(2), now: 1, paipuId: bad });
+    assert.doesNotMatch(added.paipuId, /[@\s]/);
+    assert.notEqual(added.paipuId, bad);
+    assert.equal(store.get(added.paipuId).id, added.id);
+    assert.equal(store.get('shared').id, 1);
+  }
+  assert.doesNotThrow(() => store.validateReplacement(store.exportAll()));
 });

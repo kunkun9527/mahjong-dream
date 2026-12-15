@@ -20568,18 +20568,26 @@
         return failed(error);
       }
     };
+    function recoverLink(entry, reserved) {
+      const base2 = "mjrecovered" + entry.id.toString(36);
+      let candidate = base2;
+      for (let i = 1; reserved.has(candidate); i++) candidate = base2 + "x" + i;
+      entry.paipuId = candidate;
+      reserved.add(candidate);
+    }
     function setAll(next) {
       const byId = /* @__PURE__ */ new Map();
       for (const value of next || []) {
         const entry = normalizePaipuEntry(value);
         if (entry) byId.set(entry.id, entry);
       }
-      const shareIds = /* @__PURE__ */ new Set();
-      list = [...byId.values()].sort((a, b) => b.id - a.id).filter((entry) => {
-        if (shareIds.has(entry.paipuId)) return false;
-        shareIds.add(entry.paipuId);
-        return true;
-      });
+      list = [...byId.values()].sort((a, b) => b.id - a.id);
+      const reserved = new Set(list.map((entry) => entry.paipuId));
+      const seen = /* @__PURE__ */ new Set();
+      for (const entry of list) {
+        if (seen.has(entry.paipuId) || /[@\s]/.test(entry.paipuId)) recoverLink(entry, reserved);
+        seen.add(entry.paipuId);
+      }
       lastId = list.reduce((max, entry) => Math.max(max, entry.id), lastId);
     }
     function allWrites(writes) {
@@ -20617,6 +20625,9 @@
         lastId = id;
         const entry = normalizePaipuEntry({ id, paipuId: paipuId || `mj${id.toString(36)}`, time: Math.floor(id / 1e3), summary, record });
         if (!entry) throw new TypeError("Invalid game record");
+        if (/[@\s]/.test(entry.paipuId) || list.some((row) => row.paipuId === entry.paipuId)) {
+          recoverLink(entry, new Set(list.map((row) => row.paipuId)));
+        }
         revision++;
         list.unshift(entry);
         trim(persist(() => save(entry), `save ${id}`));
