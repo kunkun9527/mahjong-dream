@@ -363,3 +363,72 @@ test('import keeps old durable rows until every replacement save succeeds, inclu
     assert.deepEqual(removed, success ? [1] : []);
   }
 });
+
+test('save editor waits for async record replacement and retirement before acknowledging import', async () => {
+  const saveGate = Promise.withResolvers();
+  const removeGate = Promise.withResolvers();
+  const jobs = [];
+  const store = createPaipuStore({
+    entries: [transferableEntry(1)],
+    save: (row) => { jobs.push(['save', row.id]); return saveGate.promise; },
+    remove: (id) => { jobs.push(['remove', id]); return removeGate.promise; },
+  });
+  const host = createProfileHost(mock, createDefaultProfile(), { persist() {}, paipu: store });
+  host.load();
+  let acknowledged = false;
+  const imported = await host.handle({ action: 'export' });
+  imported.paipu = [{ ...imported.paipu[0], id: 2, paipuId: 'new' }];
+  const result = host.handle({ action: 'import', profile: imported }).then(() => { acknowledged = true; });
+
+  await new Promise(setImmediate);
+  assert.deepEqual(jobs, [['save', 2]]);
+  assert.equal(acknowledged, false);
+  saveGate.resolve();
+  await new Promise(setImmediate);
+  assert.deepEqual(jobs, [['save', 2], ['remove', 1]]);
+  assert.equal(acknowledged, false);
+  removeGate.resolve();
+  await result;
+  assert.equal(acknowledged, true);
+});
+
+test('an import with a committed profile but failed record write reports partial failure and keeps old durable records', async () => {
+  for (const failure of ['rejected', 'unavailable']) {
+    const jobs = [];
+    const store = createPaipuStore({
+      entries: [transferableEntry(1)],
+      save: (row) => {
+        jobs.push(['save', row.id]);
+        if (failure === 'unavailable') return false;
+        return Promise.reject(new Error('fixture record write denied'));
+      },
+      remove: (id) => jobs.push(['remove', id]),
+    });
+    const host = createProfileHost(mock, createDefaultProfile(), { persist: () => jobs.push(['profile']), paipu: store });
+    host.load();
+    const imported = await host.handle({ action: 'export' });
+    imported.paipu = [{ ...imported.paipu[0], id: 2, paipuId: 'failed' }];
+    await assert.rejects(host.handle({ action: 'import', profile: imported }), /profile.*saved.*game records/i);
+    assert.deepEqual(jobs, [['profile'], ['save', 2]]);
+    assert.deepEqual(store.exportAll().map((entry) => entry.id), [1]);
+  }
+});
+
+test('old JSON exports still import with exact replay bytes and collection flags into Node storage', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mj-old-paipu-import-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const before = transferableEntry(1);
+  await savePaipuEntry(directory, before);
+  const paipu = createPaipuStore({
+    entries: await loadPaipu(directory),
+    save: (row) => savePaipuEntry(directory, row),
+    remove: (id) => removePaipuEntry(directory, id),
+  });
+  const host = createProfileHost(mock, createDefaultProfile(), { persist() {}, paipu });
+  host.load();
+  const oldExport = await host.handle({ action: 'export' });
+  const original = oldExport.paipu[0];
+  const imported = { ...original, id: 2, paipuId: 'legacy', collected: true, collectName: '昔の対局' };
+  await host.handle({ action: 'import', profile: JSON.parse(JSON.stringify({ ...oldExport, paipu: [imported] })) });
+  assert.deepEqual(await loadPaipu(directory), [imported]);
+});

@@ -150,7 +150,7 @@
   }
 
   function paipuWrite(db, change) {
-    if (!db) return Promise.resolve();
+    if (!db) return false; // In-memory play is available, but an editor must not acknowledge a durable record write.
     var transaction = db.transaction(PAIPU_STORE, 'readwrite');
     change(transaction.objectStore(PAIPU_STORE));
     return new Promise(function (resolve, reject) {

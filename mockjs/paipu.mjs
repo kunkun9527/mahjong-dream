@@ -90,6 +90,7 @@ function validateReplacement(values) {
 export function createPaipuStore({ entries = [], save = () => {}, remove = () => {}, limit = PAIPU_LIMIT, log = () => {} } = {}) {
   let list = [];
   let lastId = 0;
+  let revision = 0;
 
   const persist = (task, what) => {
     const failed = (error) => {
@@ -98,7 +99,7 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
     };
     try {
       const result = task();
-      return result && typeof result.then === 'function' ? Promise.resolve(result).then(() => true, failed) : true;
+      return typeof result?.then === 'function' ? Promise.resolve(result).then((value) => value !== false, failed) : result !== false;
     } catch (error) {
       return failed(error);
     }
@@ -111,7 +112,13 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
       if (entry) byId.set(entry.id, entry);
     }
     list = [...byId.values()].sort((a, b) => b.id - a.id);
-    lastId = list.reduce((max, entry) => Math.max(max, entry.id), 0);
+    lastId = list.reduce((max, entry) => Math.max(max, entry.id), lastId);
+  }
+
+  function allWrites(writes) {
+    return writes.some((result) => typeof result?.then === 'function')
+      ? Promise.all(writes).then((results) => results.every(Boolean))
+      : writes.every(Boolean);
   }
 
   // Deletion may depend on several pending writes. Node drains these callbacks before
@@ -124,19 +131,22 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
       dropped.push(entry.id);
       return false;
     });
-    if (!dropped.length) return;
+    if (!dropped.length) return afterSave;
     const removeDropped = (saved) => {
-      if (!saved) return; // Keep older durable records if the replacement did not make it to storage.
+      if (!saved) return false; // Keep older durable records if the replacement did not make it to storage.
+      const writes = [];
       for (const id of dropped) {
         // An import can reintroduce an id while an asynchronous save was pending.
-        if (!list.some((entry) => entry.id === id)) persist(() => remove(id), `remove ${id}`);
+        if (!list.some((entry) => entry.id === id)) writes.push(persist(() => remove(id), `remove ${id}`));
       }
+      return allWrites(writes);
     };
-    if (typeof afterSave?.then === 'function') {
-      const job = afterSave.then(removeDropped);
-      cleanup.add(job);
-      void job.finally(() => cleanup.delete(job));
-    } else removeDropped(afterSave);
+    const result = typeof afterSave?.then === 'function' ? afterSave.then(removeDropped) : removeDropped(afterSave);
+    if (typeof result?.then === 'function') {
+      cleanup.add(result);
+      void result.then(() => cleanup.delete(result), () => cleanup.delete(result));
+    }
+    return result;
   }
 
   setAll(entries);
@@ -148,6 +158,7 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
       lastId = id;
       const entry = normalizePaipuEntry({ id, paipuId: paipuId || `mj${id.toString(36)}`, time: Math.floor(id / 1000), summary, record });
       if (!entry) throw new TypeError('Invalid game record');
+      revision++;
       list.unshift(entry);
       trim(persist(() => save(entry), `save ${id}`));
       return entry;
@@ -169,6 +180,7 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
     collect(id, collected, name = '') {
       const entry = list.find((item) => item.id === id);
       if (!entry) return null;
+      revision++;
       entry.collected = !!collected;
       entry.collectName = collected ? String(name || '') : '';
       const saved = persist(() => save(entry), `save ${id}`);
@@ -185,14 +197,18 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
     /** Replace every record (validated import, new account, and internal use); persistence is updated to match. */
     replaceAll(next) {
       const before = list;
+      const replacing = ++revision;
       setAll(next);
       const keep = new Set(list.map((entry) => entry.id));
       const retired = before.filter(entry => !keep.has(entry.id)).map(entry => entry.id);
       const writes = list.map(entry => persist(() => save(entry), `save ${entry.id}`));
-      const saved = writes.some(result => typeof result?.then === 'function')
-        ? Promise.all(writes).then(results => results.every(Boolean))
-        : writes.every(Boolean);
-      trim(saved, retired);
+      const finish = (saved) => {
+        // Keep the old rows available for export and retry; never overwrite intervening live edits.
+        if (!saved && replacing === revision) list = before;
+        return saved;
+      };
+      const result = trim(allWrites(writes), retired);
+      return typeof result?.then === 'function' ? result.then(finish) : finish(result);
     },
   };
 }

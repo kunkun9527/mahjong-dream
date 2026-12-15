@@ -264,7 +264,10 @@ export function createProfileHost(mock, profile, { persist, log = () => {}, paip
       if (revision === editorRevision && !inMatch() && JSON.stringify(snapshot()) === pending) restore();
       throw error;
     }
-    if (paipu && records) paipu.replaceAll(records);
+    if (paipu && records && (await paipu.replaceAll(records)) === false) {
+      // Profile and game records use separate stores. Do not claim an atomic rollback or reload the page.
+      throw new Error('The profile was saved, but the game records could not all be saved. Keep your original export and retry.');
+    }
     return state();
   }
 

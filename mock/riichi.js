@@ -20427,7 +20427,9 @@
         if (revision === editorRevision && !inMatch() && JSON.stringify(snapshot()) === pending) restore();
         throw error;
       }
-      if (paipu && records) paipu.replaceAll(records);
+      if (paipu && records && await paipu.replaceAll(records) === false) {
+        throw new Error("The profile was saved, but the game records could not all be saved. Keep your original export and retry.");
+      }
       return state();
     }
     const ACTIONS = {
@@ -20549,6 +20551,7 @@
   } } = {}) {
     let list = [];
     let lastId = 0;
+    let revision = 0;
     const persist = (task, what) => {
       const failed = (error) => {
         log(`[paipu] ${what} failed: ${error?.message || error}`);
@@ -20556,7 +20559,7 @@
       };
       try {
         const result = task();
-        return result && typeof result.then === "function" ? Promise.resolve(result).then(() => true, failed) : true;
+        return typeof result?.then === "function" ? Promise.resolve(result).then((value) => value !== false, failed) : result !== false;
       } catch (error) {
         return failed(error);
       }
@@ -20568,7 +20571,10 @@
         if (entry) byId.set(entry.id, entry);
       }
       list = [...byId.values()].sort((a, b) => b.id - a.id);
-      lastId = list.reduce((max, entry) => Math.max(max, entry.id), 0);
+      lastId = list.reduce((max, entry) => Math.max(max, entry.id), lastId);
+    }
+    function allWrites(writes) {
+      return writes.some((result) => typeof result?.then === "function") ? Promise.all(writes).then((results) => results.every(Boolean)) : writes.every(Boolean);
     }
     const cleanup = /* @__PURE__ */ new Set();
     function trim(afterSave = true, dropped = []) {
@@ -20578,18 +20584,21 @@
         dropped.push(entry.id);
         return false;
       });
-      if (!dropped.length) return;
+      if (!dropped.length) return afterSave;
       const removeDropped = (saved) => {
-        if (!saved) return;
+        if (!saved) return false;
+        const writes = [];
         for (const id of dropped) {
-          if (!list.some((entry) => entry.id === id)) persist(() => remove(id), `remove ${id}`);
+          if (!list.some((entry) => entry.id === id)) writes.push(persist(() => remove(id), `remove ${id}`));
         }
+        return allWrites(writes);
       };
-      if (typeof afterSave?.then === "function") {
-        const job = afterSave.then(removeDropped);
-        cleanup.add(job);
-        void job.finally(() => cleanup.delete(job));
-      } else removeDropped(afterSave);
+      const result = typeof afterSave?.then === "function" ? afterSave.then(removeDropped) : removeDropped(afterSave);
+      if (typeof result?.then === "function") {
+        cleanup.add(result);
+        void result.then(() => cleanup.delete(result), () => cleanup.delete(result));
+      }
+      return result;
     }
     setAll(entries);
     return {
@@ -20599,6 +20608,7 @@
         lastId = id;
         const entry = normalizePaipuEntry({ id, paipuId: paipuId || `mj${id.toString(36)}`, time: Math.floor(id / 1e3), summary, record });
         if (!entry) throw new TypeError("Invalid game record");
+        revision++;
         list.unshift(entry);
         trim(persist(() => save(entry), `save ${id}`));
         return entry;
@@ -20620,6 +20630,7 @@
       collect(id, collected, name = "") {
         const entry = list.find((item) => item.id === id);
         if (!entry) return null;
+        revision++;
         entry.collected = !!collected;
         entry.collectName = collected ? String(name || "") : "";
         const saved = persist(() => save(entry), `save ${id}`);
@@ -20640,12 +20651,17 @@
       /** Replace every record (validated import, new account, and internal use); persistence is updated to match. */
       replaceAll(next) {
         const before = list;
+        const replacing = ++revision;
         setAll(next);
         const keep = new Set(list.map((entry) => entry.id));
         const retired = before.filter((entry) => !keep.has(entry.id)).map((entry) => entry.id);
         const writes = list.map((entry) => persist(() => save(entry), `save ${entry.id}`));
-        const saved = writes.some((result) => typeof result?.then === "function") ? Promise.all(writes).then((results) => results.every(Boolean)) : writes.every(Boolean);
-        trim(saved, retired);
+        const finish = (saved) => {
+          if (!saved && replacing === revision) list = before;
+          return saved;
+        };
+        const result = trim(allWrites(writes), retired);
+        return typeof result?.then === "function" ? result.then(finish) : finish(result);
       }
     };
   }
