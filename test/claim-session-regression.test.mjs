@@ -436,3 +436,45 @@ test('decision diagnostics distinguish draw choices from a discard without chang
     assert.ok(lines.at(-1).includes(label + ' N time used'), lines.at(-1));
   }
 });
+
+for (const during of ['draw notice', 'draw wait', 'claim notice', 'claim wait']) {
+  test(`stopping at ${during} never opens a new decision or applies an old one`, async () => {
+    const session = new RiichiSession({ speed: 0, seed: 33, onFrame() {} });
+    const engine = session.ensureEngine();
+    await flush();
+    assert.ok(engine._prepareWaiter);
+    const p = engine.players[0];
+    const donor = engine.players[1];
+    p.hand = [411, 412, 221, 231, 241, 251, 261, 271, 281, 291, 331, 341, 351, 361];
+    p.drawnTile = 361;
+    p.melds = [];
+    p.waits = [];
+    donor.discards = [413];
+    const hand = [...p.hand];
+    let defaultMoves = 0;
+    engine.processTurnAction = async () => { defaultMoves++; return Result.Succ; };
+    engine.turnDraw = async () => { defaultMoves++; };
+    const beforeLog = engine.matchRecord();
+    const atNotice = during.endsWith('notice');
+    const delay = Promise.withResolvers();
+    engine._d = () => atNotice ? delay.promise : Promise.resolve();
+    const waiter = during.startsWith('draw') ? engine.awaitTurn(0, true) : engine.discard(1, 413, PlayAction.Normal);
+    const settled = waiter.then(() => true);
+    await flush();
+    if (atNotice) assert.equal(engine._pending, null);
+    else assert.ok(engine._pending);
+    session.stop();
+    delay.resolve();
+    await flush();
+    const completed = await Promise.race([settled, Promise.resolve(false)]);
+    try {
+      assert.equal(engine._pending, null, 'the detached table must not re-open a window');
+      assert.equal(completed, true);
+      assert.equal(defaultMoves, 0, "cancelled decisions must not advance the table");
+      assert.deepEqual(p.hand, hand);
+      assert.deepEqual(engine.matchRecord(), beforeLog);
+    } finally {
+      engine.cancelPending();
+    }
+  });
+}

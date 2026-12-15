@@ -15119,6 +15119,7 @@
         });
         if (!abortNine) await this._d(this.T.think);
       }
+      if (this.handEnded || this.finished) return;
       if (abortNine) {
         await this.abortiveDraw(LiuJuType.JiuZhongJiuPai, seat);
         return;
@@ -15138,6 +15139,7 @@
         card = d.card;
         await this._d(this.T.think);
       }
+      if (this.handEnded || this.finished) return;
       const result = await this.processTurnAction(seat, action, card, drew, cantPlays);
       if (result !== Result.Succ) throw new Error(`invalid internal action seat=${seat} action=${action} result=${result}`);
     }
@@ -15578,12 +15580,14 @@
       return this.chiOptions(p, card)[0] || null;
     }
     async resolveClaims(discarderSeat, card, canQiang) {
+      if (this.handEnded || this.finished) return;
       const all = [];
       let humanHandled = false;
       const humanCanClaim = this.players[0].isHuman && canQiang[0]?.length;
       if (humanCanClaim && (!this.isAiSeat(this.players[0]) || this._bufferedClaim != null)) {
         if (!this._expectedClaim && this._bufferedClaim == null) this.expectClaim(0, discarderSeat, card, canQiang[0]);
         const payload = await this.waitHuman("claim");
+        if (this.handEnded || this.finished) return true;
         humanHandled = true;
         if (payload?.action != null && payload.action !== PlayAction.Guo) {
           all.push({ seat: 0, action: payload.action, otherCards: payload.otherCards || [] });
@@ -15755,12 +15759,14 @@
       });
     }
     async resolveKanRob(kanSeat, tile, canQiang, winExtra = { chankan: true }) {
+      if (this.handEnded || this.finished) return true;
       const claims = [];
       let humanHandled = false;
       const humanCanClaim = this.players[0].isHuman && canQiang[0]?.length;
       if (humanCanClaim && (!this.isAiSeat(this.players[0]) || this._bufferedClaim != null)) {
         if (!this._expectedClaim && this._bufferedClaim == null) this.expectClaim(0, kanSeat, tile, canQiang[0]);
         const payload = await this.waitHuman("claim");
+        if (this.handEnded || this.finished) return true;
         humanHandled = true;
         if (payload?.action === PlayAction.Hu) claims.push({ seat: 0 });
         else this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(0, PlayAction.Guo, []));
