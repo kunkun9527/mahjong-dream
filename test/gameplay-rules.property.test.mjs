@@ -131,3 +131,21 @@ test('property: only a committed draw clears temporary furiten; riichi and river
       assert.deepEqual(engine.furitenTypes(p), [...(locked ? [0] : []), ...(mode >= 2 ? [1] : []), ...(river ? [2] : [])]);
     } });
 });
+
+test('property: formal tenpai rejects a fifth copy in one’s own tiles, not a wait exhausted by public opponents', async () => {
+  await property({ seed: 0x71A06, samples: 100,
+    generate(random) {
+      const start = integer(random, 7);
+      return { players: count(random), ranks: Array.from({ length: 5 }, (_, i) => 1 + (start + i) % 7), offset: integer(random, 4) };
+    },
+    shrink: (s) => s.offset ? [{ ...s, offset: 0 }] : [],
+    check({ players, ranks, offset }) {
+      const { engine } = engineFixture({ players });
+      const melds = ranks.slice(0, 4).map(rank => ({ type: 'pon', tiles: [0, 1, 2].map(i => 400 + 10 * rank + 1 + ((offset + i) % 4)), from: 1 }));
+      const exhaustedOwn = 400 + 10 * ranks[0] + 1 + ((offset + 3) % 4);
+      const foreignKind = 400 + 10 * ranks[4];
+      engine.players[1].discards = [foreignKind + 1, foreignKind + 2, foreignKind + 3];
+      assert.equal(engine.isFormalTenpaiHand([exhaustedOwn], melds), false);
+      assert.equal(engine.isFormalTenpaiHand([foreignKind + 4], melds), true);
+    } });
+});
