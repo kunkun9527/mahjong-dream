@@ -350,3 +350,51 @@ test('local service applies the same origin policy to game connections', async t
   assert.equal(await handshake('https://example.invalid'), 403);
   assert.equal(await handshake(new URL(url).origin), 101);
 });
+
+test('late close callback from the previous Node lease cannot suspend the replacement session', { timeout: 10_000 }, async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mj-lease-'));
+  // Deliver the old close listener only after the new handoff. The sockets and Session are real.
+  const hook = `
+    import { WebSocketServer } from ${JSON.stringify(import.meta.resolve('ws'))};
+    const emit = WebSocketServer.prototype.emit;
+    let release;
+    WebSocketServer.prototype.emit = function (event, ...args) {
+      if (event !== 'connection') return emit.call(this, event, ...args);
+      if (release) {
+        const proto = globalThis.__mj.server.Session.prototype;
+        const resume = proto.resume;
+        proto.resume = function (socket) {
+          resume.call(this, socket);
+          release();
+          process.send({ attached: this.socket === socket });
+        };
+        return emit.call(this, event, ...args);
+      }
+      const result = emit.call(this, event, ...args);
+      const socket = args[0];
+      const onClose = socket.listeners('close').at(-1);
+      socket.off('close', onClose);
+      socket.once('close', (...values) => {
+        release = () => onClose(...values);
+        process.send({ deferred: true });
+      });
+      return result;
+    };
+  `;
+  const { child, url } = await startService(directory, {
+    NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(hook).toString('base64'),
+  });
+  t.after(() => stopService(child, directory));
+  const connect = () => new Promise((resolve, reject) => {
+    const socket = new WebSocket(url.replace('http:', 'ws:') + 'ws');
+    socket.once('error', reject);
+    socket.once('open', () => resolve(socket));
+  });
+  const deferred = new Promise(resolve => child.once('message', resolve));
+  (await connect()).close();
+  assert.equal((await deferred).deferred, true);
+  const current = new Promise(resolve => child.once('message', resolve));
+  const next = await connect();
+  try { assert.equal((await current).attached, true); }
+  finally { next.close(); }
+});

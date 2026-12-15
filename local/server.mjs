@@ -386,7 +386,7 @@ websocketServer.on('connection', (websocket) => {
   console.log('[local] Game page connected');
 
   websocket.on('message', (data, isBinary) => {
-    if (closing) return;
+    if (closing || activeSocket !== websocket || websocket.readyState !== WebSocket.OPEN) return;
     if (!isBinary) {
       if (data.length <= 1024) {
         try { session.clientControl(JSON.parse(data.toString()), adapter); }
@@ -411,8 +411,9 @@ websocketServer.on('connection', (websocket) => {
       connectedMs: Date.now() - connectedAt, recentRequests,
       inMatch: session.liveMatch(),
     }));
-    if (activeSocket === websocket) activeSocket = null;
     adapter.readyState = 3;
+    if (activeSocket !== websocket || closing) return;
+    activeSocket = null;
     if (!session.riichi && (session.matchTimer || session.engineStartTimer)) {
       if (session.matchTimer) clearTimeout(session.matchTimer);
       if (session.engineStartTimer) clearTimeout(session.engineStartTimer);
