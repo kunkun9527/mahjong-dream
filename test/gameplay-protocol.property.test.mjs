@@ -302,3 +302,82 @@ test('property: snapshot requires exactly the authoritative visible hand, not me
     },
   });
 });
+
+test('property: cancellation at any point before table formation suppresses stale 20408', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await property({ seed: 0xfcac61, samples: 64,
+    generate: r => ({ delay: int(r, 32) + 2, elapsed: int(r, 32), sanma: r() < 0.5 }),
+    shrink: sample => sample.elapsed ? [{ ...sample, elapsed: 0 }] : [],
+    check({ delay, elapsed, sanma }) {
+      const s = mock.createSession(), current = ws(), previous = mock.config.matchDelay;
+      const matchRequest = P.W().s(1, P.W().v(1, sanma ? 4002 : 4001).v(3, 7).v(4, 1).bytes()).bytes();
+      try {
+        mock.config.matchDelay = delay;
+        s.resume(current);
+        mock.dispatch(s, request(20403, 1, matchRequest));
+        t.mock.timers.tick(Math.min(elapsed, delay - 1));
+        mock.dispatch(s, request(20405, 2));
+        advance(t, delay + 2);
+        assert.ok(current.frames.every(frame => frame[2] !== 20408));
+        assert.equal(s.table, null);
+        assert.equal(s.tableId, 0);
+        assert.equal(s.riichi, null);
+      } finally {
+        mock.config.matchDelay = previous;
+        s.destroy();
+      }
+    },
+  });
+});
+
+test('property: incomplete or ambiguous wrapper fields leave heartbeat sequence accounting untouched', async () => {
+  await property({ seed: 0x1b40aa, samples: 72,
+    generate: r => ({ seq: int(r, 4096) + 1, form: int(r, 4), pingCount: int(r, 4) + 1 }),
+    shrink: sample => sample.pingCount > 1 ? [{ ...sample, pingCount: 1 }] : [],
+    check({ seq, form, pingCount }) {
+      const s = mock.createSession();
+      try {
+        for (let i = 0; i < pingCount; i++) assert.equal(mock.dispatch(s, request(20019, i + 1)).length, 1);
+        const before = [s.lastSeq, s.counter, s.version];
+        const bad = [P.W().v(11, seq), P.W().v(2, 20019).v(2, 20019).v(11, seq),
+          P.W().v(2, 20019).s(11, empty), P.W().s(2, empty).v(11, seq)][form];
+        assert.deepEqual(mock.dispatch(s, bad.bytes()), []);
+        assert.deepEqual([s.lastSeq, s.counter, s.version], before);
+        const [valid] = mock.dispatch(s, request(20019, seq)).map(bytes => P.dict(bytes));
+        assert.equal(valid[11], seq);
+        assert.equal(valid[27], before[1] + 1);
+      } finally { s.destroy(); }
+    },
+  });
+});
+
+test('property: loosely interleaved heartbeat replies and queued pushes preserve downstream order', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await property({ seed: 0x20019, samples: 64,
+    generate: r => Array.from({ length: int(r, 15) + 1 }, () => int(r, 3)),
+    check(schedule) {
+      const s = mock.createSession(), current = ws();
+      const pending = [], expected = [];
+      let seq = 30;
+      try {
+        s.resume(current);
+        for (const step of schedule) {
+          if (step === 0) {
+            for (const frame of mock.dispatch(s, request(20019, seq))) current._deliver(frame);
+            expected.push([20019, seq++]);
+          } else if (step === 1) {
+            s.push(20018, empty, 1, null, null);
+            pending.push([20018, undefined]);
+          } else {
+            expected.push(...pending.splice(0));
+            t.mock.timers.tick(1);
+          }
+        }
+        expected.push(...pending);
+        t.mock.timers.tick(1);
+        assert.deepEqual(current.frames.map(frame => [frame[2], frame[11]]), expected);
+        assert.deepEqual(current.frames.map(frame => frame[27]), expected.map((_, index) => index + 1));
+      } finally { s.destroy(); }
+    },
+  });
+});
