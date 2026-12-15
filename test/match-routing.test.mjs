@@ -176,3 +176,19 @@ test('a delayed cancel-match request cannot clear an already live table', (t) =>
   assert.deepEqual(session.table, { sanma: true });
   assert.equal(session.seat, 0);
 });
+
+test('a delayed ReqPrepare during matchmaking cannot create an engine before the real roster', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const session = mock.createSession();
+  t.after(() => session.destroy());
+  session.resume({ readyState: 1, _deliver() {} });
+  mock.handlers[20403](session, request(4001, 7));
+  const prepare = P.W().v(1, 1).s(100, new Uint8Array()).bytes();
+  mock.dispatch(session, P.W().v(2, 20018).v(11, 10).s(3, prepare).bytes());
+  assert.equal(session.riichi, null, 'old input must not create an engine with a synthetic roster');
+  t.mock.timers.tick(1500);
+  assert.ok(session.table);
+  const officialRoster = [session.uid, ...session.table.robots.map(robot => robot.uid)];
+  mock.dispatch(session, P.W().v(2, 20018).v(11, 11).s(3, prepare).bytes());
+  assert.deepEqual(session.riichi.opts.uids, officialRoster);
+});

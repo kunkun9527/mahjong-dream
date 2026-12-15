@@ -1625,7 +1625,7 @@
     // If already left the table (tableId=0 after the 20102 settlement confirmation / 20025 return to lobby), do not lazily create a session again,
     // otherwise the ReqPrepare left on the settlement screen would spawn a new match out of nowhere.
     // The real server gives zero response to 20018 uplinks in this state (see the final section of capture/dongfeng1/ws.jsonl).
-    if (!sess.tableId) { log('  <riichi> left table, ignoring 20018 uplink'); return []; }
+    if (!sess.tableId || sess.matchTimer) { log('  <riichi> table not ready, ignoring 20018 uplink'); return []; }
     var r = getRiichi(sess);
     if (!r) return [];
     var d = P.dict(payload);
