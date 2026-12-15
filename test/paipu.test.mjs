@@ -216,3 +216,56 @@ for (const [label, gameType] of [['4-player', 4001], ['3-player', 4002]]) {
     assert.equal(shared[4], 2);
   });
 }
+
+for (const action of ['reset', 'import']) {
+  test(`failed profile ${action} never deletes or overwrites existing game records`, async () => {
+    let failSave = true;
+    const jobs = [];
+    const paipu = createPaipuStore({
+      entries: [entry(1)],
+      save: (row) => jobs.push(['save', row.id]),
+      remove: (id) => jobs.push(['remove', id]),
+    });
+    const profile = createDefaultProfile();
+    profile.nickname = 'Before replacement';
+    const host = createProfileHost(mock, profile, {
+      persist: async (urgent) => {
+        if (urgent && failSave) throw new Error('fixture profile write denied');
+      },
+      paipu,
+    });
+    host.load();
+    const request = { action, profile: { ...profile, nickname: 'After import', paipu: [entry(2)] } };
+    await assert.rejects(host.handle(request), /profile write denied/);
+    assert.deepEqual(jobs, [], 'do not launch destructive record persistence jobs');
+    assert.deepEqual(paipu.list({}).map((row) => row.id), [1]);
+    assert.equal(profile.nickname, 'Before replacement');
+
+    failSave = false;
+    await host.handle(request);
+    assert.deepEqual(paipu.list({}).map((row) => row.id), action === 'import' ? [2] : []);
+    assert.deepEqual(jobs, action === 'import' ? [['remove', 1], ['save', 2]] : [['remove', 1]]);
+  });
+}
+
+test('a late failed reset does not roll back a later editor request or remove records', async () => {
+  let rejectFirst;
+  let writes = 0;
+  const jobs = [];
+  const paipu = createPaipuStore({ entries: [entry(1)], remove: (id) => jobs.push(id) });
+  const profile = createDefaultProfile();
+  const host = createProfileHost(mock, profile, {
+    persist: () => ++writes === 1 ? new Promise((_resolve, reject) => { rejectFirst = reject; }) : undefined,
+    paipu,
+  });
+  host.load();
+
+  const reset = host.handle({ action: 'reset' });
+  const failed = assert.rejects(reset, /late fixture failure/);
+  await host.handle({ action: 'edit', changes: { nickname: 'Newer edit' } });
+  rejectFirst(new Error('late fixture failure'));
+  await failed;
+  assert.equal(profile.nickname, 'Newer edit');
+  assert.deepEqual(paipu.list({}).map((row) => row.id), [1]);
+  assert.deepEqual(jobs, []);
+});

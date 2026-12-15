@@ -20224,6 +20224,7 @@
   function createProfileHost(mock, profile, { persist, log = () => {
   }, paipu = null }) {
     let session = null;
+    let editorRevision = 0;
     function load() {
       if (profile.lobbyData) mock.setUserdata(base64ToBytes(profile.lobbyData));
       else mock.reset();
@@ -20380,16 +20381,29 @@
       const assign = (value) => {
         for (const key of Object.keys(profile)) delete profile[key];
         Object.assign(profile, normalizeProfile(value));
+        load();
+        if (session) session.internalState = { ...profile.settings.internalState };
       };
+      const restore = () => assign(before);
       try {
         assign(next);
-        load();
       } catch (error) {
-        assign(before);
-        load();
+        restore();
         throw error;
       }
-      if (session) session.internalState = { ...profile.settings.internalState };
+      return restore;
+    }
+    async function replaceAndSave(next, records, revision) {
+      const restore = replace(next);
+      const pending = JSON.stringify(snapshot());
+      try {
+        await persist(true);
+      } catch (error) {
+        if (revision === editorRevision && !inMatch() && JSON.stringify(snapshot()) === pending) restore();
+        throw error;
+      }
+      if (paipu && records) paipu.replaceAll(records);
+      return state();
     }
     const ACTIONS = {
       state: () => state(),
@@ -20404,21 +20418,16 @@
         return state();
       },
       // An imported save never resumes the match it may have been exported in.
-      import: (request) => {
+      import: (request, revision) => {
         const next = request.profile;
         const records = next && typeof next === "object" && Array.isArray(next.paipu) ? next.paipu : null;
         if (next && typeof next === "object" && !Array.isArray(next)) {
           const { paipu: _records, ...rest } = next;
-          replace({ ...rest, activeMatch: null });
-        } else replace(next);
-        if (paipu && records) paipu.replaceAll(records);
-        return state();
+          return replaceAndSave({ ...rest, activeMatch: null }, records, revision);
+        }
+        return replaceAndSave(next, records, revision);
       },
-      reset: () => {
-        replace(createDefaultProfile());
-        paipu?.replaceAll([]);
-        return state();
-      },
+      reset: (_request, revision) => replaceAndSave(createDefaultProfile(), [], revision),
       dismissNotice: () => {
         profile.notice = null;
         return state();
@@ -20430,8 +20439,11 @@
       const action = ACTIONS[request?.action];
       if (!action) throw new RangeError("Unknown action");
       if (!ALLOWED_IN_MATCH.has(request.action) && inMatch()) throw new Error("Finish or leave the current match first");
+      if (READ_ONLY.has(request.action)) return action(request);
+      const revision = ++editorRevision;
+      if (request.action === "reset" || request.action === "import") return action(request, revision);
       const result = action(request);
-      if (!READ_ONLY.has(request.action)) await persist(true);
+      await persist(true);
       return result;
     }
     return { load, snapshot, attach, handle, touch, recoverMatch, get session() {

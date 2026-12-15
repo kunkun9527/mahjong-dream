@@ -50,6 +50,7 @@ function integerIn(value, min, max, label) {
  */
 export function createProfileHost(mock, profile, { persist, log = () => {}, paipu = null }) {
   let session = null;
+  let editorRevision = 0;
 
   /** Load profile.lobbyData into the mock; returns true when the one-time grant or content normalization changed the save. */
   function load() {
@@ -237,16 +238,33 @@ export function createProfileHost(mock, profile, { persist, log = () => {}, paip
     const assign = (value) => {
       for (const key of Object.keys(profile)) delete profile[key];
       Object.assign(profile, normalizeProfile(value));
+      load();
+      if (session) session.internalState = { ...profile.settings.internalState };
     };
+    const restore = () => assign(before);
     try {
       assign(next);
-      load();
     } catch (error) {
-      assign(before);
-      load();
+      restore();
       throw error;
     }
-    if (session) session.internalState = { ...profile.settings.internalState };
+    return restore;
+  }
+
+  /** Never launch destructive record writes until this replacement's profile write has succeeded. */
+  async function replaceAndSave(next, records, revision) {
+    const restore = replace(next);
+    const pending = JSON.stringify(snapshot());
+    try {
+      await persist(true);
+    } catch (error) {
+      // A newer editor request or lobby/game action may have run while the host was writing.
+      // Do not overwrite that intervening state just to roll this request back.
+      if (revision === editorRevision && !inMatch() && JSON.stringify(snapshot()) === pending) restore();
+      throw error;
+    }
+    if (paipu && records) paipu.replaceAll(records);
+    return state();
   }
 
   const ACTIONS = {
@@ -256,17 +274,16 @@ export function createProfileHost(mock, profile, { persist, log = () => {}, paip
     edit: (request) => { edit(request.changes || {}); return state(); },
     resetStats: () => { resetStats(); return state(); },
     // An imported save never resumes the match it may have been exported in.
-    import: (request) => {
+    import: (request, revision) => {
       const next = request.profile;
       const records = next && typeof next === 'object' && Array.isArray(next.paipu) ? next.paipu : null;
       if (next && typeof next === 'object' && !Array.isArray(next)) {
         const { paipu: _records, ...rest } = next;
-        replace({ ...rest, activeMatch: null });
-      } else replace(next);
-      if (paipu && records) paipu.replaceAll(records);
-      return state();
+        return replaceAndSave({ ...rest, activeMatch: null }, records, revision);
+      }
+      return replaceAndSave(next, records, revision);
     },
-    reset: () => { replace(createDefaultProfile()); paipu?.replaceAll([]); return state(); },
+    reset: (_request, revision) => replaceAndSave(createDefaultProfile(), [], revision),
     dismissNotice: () => { profile.notice = null; return state(); },
   };
   const READ_ONLY = new Set(['state', 'export']);
@@ -277,8 +294,11 @@ export function createProfileHost(mock, profile, { persist, log = () => {}, paip
     const action = ACTIONS[request?.action];
     if (!action) throw new RangeError('Unknown action');
     if (!ALLOWED_IN_MATCH.has(request.action) && inMatch()) throw new Error('Finish or leave the current match first');
+    if (READ_ONLY.has(request.action)) return action(request);
+    const revision = ++editorRevision;
+    if (request.action === 'reset' || request.action === 'import') return action(request, revision);
     const result = action(request);
-    if (!READ_ONLY.has(request.action)) await persist(true);
+    await persist(true);
     return result;
   }
 
