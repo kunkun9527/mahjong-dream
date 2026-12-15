@@ -336,3 +336,17 @@ test('local service restricts the file surface', async t => {
   assert.equal(await status('mock/empty.json'), 200);
   assert.equal(await status('package.json'), 404);
 });
+
+test('local service applies the same origin policy to game connections', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mj-origin-'));
+  const { child, url } = await startService(directory);
+  t.after(() => stopService(child, directory));
+  const handshake = origin => new Promise((resolve, reject) => {
+    const ws = new WebSocket(url.replace('http:', 'ws:') + 'ws', { origin });
+    ws.once('unexpected-response', (_request, response) => { response.resume(); resolve(response.statusCode); });
+    ws.once('error', reject);
+    ws.once('open', () => { ws.close(); resolve(101); });
+  });
+  assert.equal(await handshake('https://example.invalid'), 403);
+  assert.equal(await handshake(new URL(url).origin), 101);
+});

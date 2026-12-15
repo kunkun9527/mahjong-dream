@@ -270,8 +270,23 @@ async function handleDiagnostics(request, response) {
   } catch { response.writeHead(400).end(); }
 }
 
+function localRequest(request) {
+  const { host, origin } = request.headers;
+  const port = request.socket.localPort;
+  const suffix = port === 80 ? '' : ':' + port;
+  if (host !== '127.0.0.1' + suffix && host !== 'localhost' + suffix) return null;
+  const base = 'http://' + host;
+  if (origin !== undefined && origin !== base) return null;
+  try {
+    const url = new URL(request.url, base);
+    return url.origin === base ? url : null;
+  } catch { return null; }
+}
+
 const server = http.createServer((request, response) => {
-  const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
+  const url = localRequest(request);
+  if (!url) { response.writeHead(403).end('Forbidden'); return; }
+  const { pathname } = url;
   if (pathname === '/api/diagnostics') {
     void handleDiagnostics(request, response);
     return;
@@ -309,8 +324,7 @@ function publishHumanClock() {
 }
 session.onHumanClock = publishHumanClock;
 
-function applyGameOptions(requestUrl) {
-  const url = new URL(requestUrl, 'http://127.0.0.1');
+function applyGameOptions(url) {
   const config = mock.config;
   config.playersExplicit = url.searchParams.has('mjPlayers');
   if (config.playersExplicit) {
@@ -325,8 +339,12 @@ function applyGameOptions(requestUrl) {
 }
 
 server.on('upgrade', (request, socket, head) => {
-  const url = new URL(request.url, 'http://127.0.0.1');
-  if (url.pathname !== '/ws') {
+  const url = localRequest(request);
+  if (!url) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  if (closing || url.pathname !== '/ws') {
     socket.destroy();
     return;
   }
@@ -335,8 +353,10 @@ server.on('upgrade', (request, socket, head) => {
     socket.destroy();
     return;
   }
-  applyGameOptions(request.url);
-  websocketServer.handleUpgrade(request, socket, head, (websocket) => websocketServer.emit('connection', websocket, request));
+  websocketServer.handleUpgrade(request, socket, head, (websocket) => {
+    applyGameOptions(url);
+    websocketServer.emit('connection', websocket, request);
+  });
 });
 
 websocketServer.on('connection', (websocket) => {
