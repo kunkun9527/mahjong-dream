@@ -8,7 +8,7 @@ await import('../mock/data.js');
 await import('../mock/userdata.js');
 await import('../mockjs/browser_entry.mjs');
 await import('../mock/server.js');
-const { decodeMsg } = await import('../mockjs/pb.mjs');
+const { decodeMsg, encodeMsg } = await import('../mockjs/pb.mjs');
 const { RiichiMsg, PlayAction } = await import('../mockjs/proto_enum.mjs');
 const { GameEngine } = await import('../mockjs/engine.mjs');
 
@@ -354,4 +354,56 @@ test('the same prepared Unity view reconnects before its first actionable-clock 
   assert.equal(engine.humanClockState().running, false, 'consumption is not the first HUD-ready signal');
   assert.equal(session.clientControl({ mjClockReady: engine.humanClockState().id }, reconnect), true);
   assert.equal(engine.humanClockState().running, true);
+});
+
+test('the first native sanma Pon resumes on the same unopened HUD clock and commits once', async (t) => {
+  const old = { ...mock.config };
+  Object.assign(mock.config, { seed: 11, matchDelay: 0, engineStartDelay: 0, speed: 0 });
+  const session = mock.createSession();
+  t.after(() => {
+    session.destroy();
+    for (const key of Object.keys(mock.config)) if (!(key in old)) delete mock.config[key];
+    Object.assign(mock.config, old);
+  });
+  const before = socket(), after = socket();
+  const rpc = (id, payload = new Uint8Array()) =>
+    mock.dispatch(session, P.W().v(2, id).v(11, id).s(3, payload).bytes());
+  const inner = (type, bytes = new Uint8Array()) => P.W().v(1, type).s(100, bytes).bytes();
+  session.resume(before);
+  session.clientControl({ mjClientId: 'seed11-pon' }, before);
+  rpc(20403, P.W().s(1, P.W().v(1, 4002).v(3, 7).v(4, 4).v(6, 1).bytes()).bytes());
+  await until(() => session.riichi?.engine);
+  rpc(20018, inner(RiichiMsg.EReqPrepare));
+  const engine = session.riichi.engine;
+  await until(() => engine._pending);
+  const claim = engine._expectedClaim;
+  assert.equal(claim?.card, 452);
+  assert.ok(claim.actions.includes(PlayAction.Peng));
+  assert.deepEqual(engine.humanClockState(), { id: 1, baseMs: 5000, extraMs: 20000, running: false });
+  before.readyState = 3;
+  session.suspend();
+  session.resume(after);
+  session.clientControl({ mjClientId: 'seed11-pon' }, after);
+  const [reply] = rpc(20162);
+  assert.ok(P.dict(P.dict(reply)[3])[4]);
+  assert.equal(P.dict(P.dict(reply)[3])[100], undefined);
+  await until(() => after.frames.some(frame => frame[2] === 20408) || after.controls.some(e => e.phase === 'end'));
+  assert.equal(after.frames.some(frame => frame[2] === 20408), false, 'no cold entry notification for the still-visible table');
+  assert.equal(engine.humanClockState().running, false);
+  assert.equal(engine.humanClockState().extraMs, 20000);
+  const marker = after.controls.find(e => e.phase === 'end');
+  assert.ok(marker);
+  assert.equal(session.ackClientSync(marker, after), true);
+  assert.equal(session.clientControl({ mjClockReady: 1 }, after), true);
+  rpc(20018, inner(RiichiMsg.EReqQiangCard,
+    encodeMsg('ReqQiangCard', { action: PlayAction.Peng, otherCards: [451, 453] })));
+  const actualPon = () => after.frames.filter(frame => {
+    if (frame[2] !== 20018) return false;
+    const data = P.dict(frame[3]);
+    return data[1] === RiichiMsg.ENtfQiangCard &&
+      decodeMsg('NtfQiangCard', data[100]).action === PlayAction.Peng;
+  });
+  await until(() => actualPon().length && engine.players[0].melds.some(m => m.type === "pon"));
+  assert.equal(actualPon().length, 1);
+  assert.deepEqual(engine.players[0].melds.filter(m => m.type === "pon").map(m => [...m.tiles].sort()), [[451, 452, 453]]);
 });
