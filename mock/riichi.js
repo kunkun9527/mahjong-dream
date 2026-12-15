@@ -12849,21 +12849,21 @@
   }
   function threatValue(engine, q, shapeInfo) {
     const dealer = q.seat === engine.dealerSeat;
-    const honba = (engine.honba || 0) * 300;
+    const honba = (engine.honba || 0) * (engine.sanma ? 200 : 300);
+    const norths = engine.sanma ? (q.melds || []).filter((m) => m.type === "babei").length : 0;
+    const northHan = norths && norths * (1 + (engine.doraIndicators || []).filter((id) => Math.floor(doraFromIndicator(id, true) / 10) === 44).length);
+    const premium = (baseHan) => pointsForHan(baseHan + northHan, dealer) - pointsForHan(baseHan, dealer);
     if (q.riichi) {
       const kanDora = Math.max(0, (engine.doraIndicators?.length || 1) - 1);
-      return (dealer ? 8700 : 5800) * (1 + 0.15 * kanDora) + honba;
+      return (dealer ? 8700 : 5800) * (1 + 0.15 * kanDora) + premium(3.5) + honba;
     }
     const melds = openMeldsOf(q);
-    if (!melds.length) return (dealer ? 6800 : 4500) + honba;
+    if (!melds.length) return (dealer ? 6800 : 4500) + premium(3.15) + honba;
     const doraKinds = engine.doraKinds ? engine.doraKinds() : /* @__PURE__ */ new Set();
     let dora = 0;
     let yaku = 0;
     for (const m of q.melds || []) {
-      if (m.type === "babei") {
-        dora += 1;
-        continue;
-      }
+      if (m.type === "babei") continue;
       for (const t of m.tiles) {
         const { suit, rank } = decodeId(t);
         if (doraKinds.has(suit * 10 + rank)) dora++;
@@ -12876,7 +12876,7 @@
     }
     yaku += shapeInfo.han;
     if (!yaku) yaku = 1;
-    return pointsForHan(yaku + dora + 0.6, dealer) + honba;
+    return pointsForHan(yaku + dora + northHan + 0.6, dealer) + honba;
   }
   function readThreats(engine, seat, remainOf, { lossUtil = null } = {}) {
     const log = logOf(engine);
@@ -12916,7 +12916,7 @@
       let lossHit = null;
       if (kokushi) {
         const dealer = q.seat === engine.dealerSeat;
-        const yakuman = (dealer ? 48e3 : 32e3) + (engine.honba || 0) * 300;
+        const yakuman = (dealer ? 48e3 : 32e3) + (engine.honba || 0) * (engine.sanma ? 200 : 300);
         const kLoss = lossUtil ? lossUtil(q.seat, yakuman) : yakuman;
         lossHit = new Float64Array(34);
         const lossBase = lossUtil ? lossUtil(q.seat, value) : value;
@@ -13129,7 +13129,7 @@
       gainScale,
       lossScale,
       survival: danger ? 0.9 : n === 3 ? 0.94 : 0.95,
-      tableBonus: (engine.riichiSticks || 0) * 1e3 + (engine.honba || 0) * 300,
+      tableBonus: (engine.riichiSticks || 0) * 1e3 + (engine.honba || 0) * (n - 1) * 100,
       gainUtil: (v) => v * gainScale,
       level,
       style,

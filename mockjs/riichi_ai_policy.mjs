@@ -188,7 +188,7 @@ function publicContext(engine, seat, hypothetical = null, level = 'intermediate'
     gainScale,
     lossScale,
     survival: danger ? 0.9 : n === 3 ? 0.94 : 0.95,
-    tableBonus: (engine.riichiSticks || 0) * 1000 + (engine.honba || 0) * 300,
+    tableBonus: (engine.riichiSticks || 0) * 1000 + (engine.honba || 0) * (n - 1) * 100,
     gainUtil: (v) => v * gainScale,
     level,
     style,

@@ -254,3 +254,34 @@ test('advanced: decisions facing a threat are deterministic, do not read hidden 
   assert.ok(elapsed < 1_000, `advanced decision took ${elapsed.toFixed(1)}ms`);
   for (let i = 0; i < 5; i++) assert.deepEqual(evaluate(), expected);
 });
+
+test('sanma advanced reads public North pulls and stacked North dora for riichi and closed threats', () => {
+  const p = makePlayer(1);
+  p.riichi = true;
+  const engine = makeEngine([makePlayer(0), p, makePlayer(2)]);
+  const value = () => readThreats(engine, 0, engine.remainOfFor(engine.players[0])).threats.find(t => t.seat === 1).value;
+  const none = value();
+  p.melds.push({ type: 'babei', tiles: [tileId(4, 4, 1)] }, { type: 'babei', tiles: [tileId(4, 4, 2)] });
+  const pulled = value();
+  assert.ok(pulled > none);
+  engine.doraIndicators = [tileId(4, 3, 1), tileId(4, 3, 2)];
+  const stacked = value();
+  engine.doraIndicators = [tileId(4, 2, 1), tileId(4, 2, 2)];
+  assert.ok(stacked > value(), 'only a North indicator successor stacks with North pulls');
+  p.riichi = false;
+  const dama = value();
+  p.melds = [];
+  assert.ok(dama > value());
+});
+
+test('sanma: a ron honba is 200 in both the read and the hand outlook', () => {
+  for (const n of [3, 4]) {
+    const e = makeEngine(Array.from({ length: n }, (_, i) => makePlayer(i)));
+    e.players[1].riichi = true;
+    const value = () => readThreats(e, 0, () => 3).threats.find(t => t.seat === 1).value;
+    const v = value();
+    e.honba = 2;
+    assert.equal(value() - v, (n - 1) * 200);
+    assert.equal(publicContext(e, 0, null, 'advanced').tableBonus, (n - 1) * 200);
+  }
+});

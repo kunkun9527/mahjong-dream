@@ -5,7 +5,7 @@
 // requires specific tiles in the opponent's hand; combination counts follow the number of unseen copies from our viewpoint, and the shape prior weights follow typical wait ratios.
 // An opponent's genbutsu, tiles they discarded after their riichi without winning on them, and tiles they discarded in the same turn without winning on them all make
 // waits containing that tile unable to ron (furiten), so empirical rules such as suji, wall and tanki are special cases of this model.
-import { decodeId } from './tiles.mjs';
+import { decodeId, doraFromIndicator } from './tiles.mjs';
 
 // Ron value for a non-dealer (approximated by han, 30-40 fu); dealer ×1.5.
 const KO_POINTS = [0, 1000, 2000, 3900, 7700, 8000, 12000, 12000, 16000, 16000, 16000, 24000, 24000, 32000];
@@ -186,18 +186,26 @@ function kokushiModel(q, furiten, avail) {
 // Estimated points if an opponent wins by ron on us.
 function threatValue(engine, q, shapeInfo) {
   const dealer = q.seat === engine.dealerSeat;
-  const honba = (engine.honba || 0) * 300;
+  const honba = (engine.honba || 0) * (engine.sanma ? 200 : 300);
+  // A pulled North is public even in a closed / riichi hand. A repeated
+  // indicator awards its han each time. No ura or hidden red information.
+  const norths = engine.sanma ? (q.melds || []).filter(m => m.type === 'babei').length : 0;
+  const northHan = norths && norths * (1 + (engine.doraIndicators || [])
+    .filter(id => Math.floor(doraFromIndicator(id, true) / 10) === 44).length);
+  // Anchor at the old unmodified forecast and add the corresponding change
+  // on the existing non-linear point curve, not a per-North flat payment.
+  const premium = (baseHan) => pointsForHan(baseHan + northHan, dealer) - pointsForHan(baseHan, dealer);
   if (q.riichi) {
     const kanDora = Math.max(0, (engine.doraIndicators?.length || 1) - 1);
-    return (dealer ? 8700 : 5800) * (1 + 0.15 * kanDora) + honba;
+    return (dealer ? 8700 : 5800) * (1 + 0.15 * kanDora) + premium(3.5) + honba;
   }
   const melds = openMeldsOf(q);
-  if (!melds.length) return (dealer ? 6800 : 4500) + honba;
+  if (!melds.length) return (dealer ? 6800 : 4500) + premium(3.15) + honba;
   const doraKinds = engine.doraKinds ? engine.doraKinds() : new Set();
   let dora = 0;
   let yaku = 0;
   for (const m of q.melds || []) {
-    if (m.type === 'babei') { dora += 1; continue; }
+    if (m.type === 'babei') continue;
     for (const t of m.tiles) {
       const { suit, rank } = decodeId(t);
       if (doraKinds.has(suit * 10 + rank)) dora++;
@@ -210,7 +218,7 @@ function threatValue(engine, q, shapeInfo) {
   }
   yaku += shapeInfo.han;
   if (!yaku) yaku = 1;
-  return pointsForHan(yaku + dora + 0.6, dealer) + honba;
+  return pointsForHan(yaku + dora + northHan + 0.6, dealer) + honba;
 }
 
 // remainOf(idx): unseen count from our viewpoint. lossUtil(seat, points): converts deal-in points into utility (seat adjustment).
@@ -251,7 +259,7 @@ function readThreats(engine, seat, remainOf, { lossUtil = null } = {}) {
     let lossHit = null;
     if (kokushi) {
       const dealer = q.seat === engine.dealerSeat;
-      const yakuman = (dealer ? 48000 : 32000) + (engine.honba || 0) * 300;
+      const yakuman = (dealer ? 48000 : 32000) + (engine.honba || 0) * (engine.sanma ? 200 : 300);
       const kLoss = lossUtil ? lossUtil(q.seat, yakuman) : yakuman;
       lossHit = new Float64Array(34);
       const lossBase = lossUtil ? lossUtil(q.seat, value) : value;
