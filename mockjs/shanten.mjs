@@ -20,13 +20,13 @@ function countsOf(ids) {
 }
 var YAOCHU = [0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33];
 var suitCache = /* @__PURE__ */ new Map();
-function analyzeGroup(c, allowRuns) {
-  const n = c.length;
+function analyzeGroup(t, start, n, allowRuns) {
   let code = 0;
-  for (let i = 0; i < n; i++) code = code * 5 + c[i];
+  for (let i = 0; i < n; i++) code = code * 5 + t[start + i];
   const key = code * 2 + (allowRuns ? 0 : 1);
   const hit = suitCache.get(key);
   if (hit) return hit;
+  const c = t.slice(start, start + n);
   const res = [];
   for (let i = 0; i < 5; i++) res.push({ p: -1, pp: -1 });
   const rec = (i, sets, partials, hasPair) => {
@@ -80,66 +80,57 @@ function analyzeGroup(c, allowRuns) {
     c[i]++;
   };
   rec(0, 0, 0, false);
-  suitCache.set(key, res);
-  return res;
+  const state = intern(res);
+  suitCache.set(key, state);
+  return state;
 }
-var G0 = new Array(9);
-var G1 = new Array(9);
-var G2 = new Array(9);
-var G3 = new Array(7);
-function stdShanten(t, fixedMelds) {
-  for (let i = 0; i < 9; i++) {
-    G0[i] = t[i];
-    G1[i] = t[9 + i];
-    G2[i] = t[18 + i];
+// A larger partial count always dominates a smaller one at fixed set count
+// and pair availability. Fold the four suits by max-plus convolution instead
+// of allocating/scanning 60 boolean states per suit for every candidate.
+// p = maximum partials (pair optional), pp = maximum including a pair.
+// Clamp to five; even without open melds no hand can use more.
+const shapes = new Map();
+function intern(rows) {
+  let key = 0;
+  for (const row of rows) key = (key * 7 + row.p + 1) * 7 + row.pp + 1;
+  let state = shapes.get(key);
+  if (!state) {
+    state = { id: shapes.size, rows, next: new Map() };
+    shapes.set(key, state);
   }
-  for (let i = 0; i < 7; i++) G3[i] = t[27 + i];
-  const groups = [
-    analyzeGroup(G0, true),
-    analyzeGroup(G1, true),
-    analyzeGroup(G2, true),
-    analyzeGroup(G3, false)
-  ];
-  let cur = new Uint8Array(5 * 6 * 2);
-  cur[0] = 1;
-  for (const g of groups) {
-    const next = new Uint8Array(5 * 6 * 2);
-    for (let s = 0; s <= 4; s++) {
-      for (let p = 0; p <= 5; p++) {
-        for (let h = 0; h <= 1; h++) {
-          if (!cur[(s * 6 + p) * 2 + h]) continue;
-          for (let gs = 0; gs <= 4; gs++) {
-            const r = g[gs];
-            if (r.p < 0) continue;
-            const ns = s + gs;
-            if (ns > 4) continue;
-            for (const [gp, gh] of [[r.p, h], [r.pp, 1]]) {
-              if (gp < 0) continue;
-              let np = p + gp;
-              if (np > 5) np = 5;
-              next[(ns * 6 + np) * 2 + gh] = 1;
-            }
-          }
-        }
-      }
-    }
-    cur = next;
-  }
-  let best = 99;
+  return state;
+}
+function combine(a, b) {
+  const hit = a.next.get(b.id);
+  if (hit) return hit;
+  const rows = [];
   for (let s = 0; s <= 4; s++) {
-    for (let p = 0; p <= 5; p++) {
-      for (let h = 0; h <= 1; h++) {
-        if (!cur[(s * 6 + p) * 2 + h]) continue;
-        let total = s + fixedMelds;
-        if (total > 4) total = 4;
-        let pp = p;
-        if (total + pp > 5) pp = 5 - total;
-        if (pp < 0) pp = 0;
-        let sh = 8 - 2 * total - pp;
-        if (total + pp === 5 && !h) sh += 1;
-        if (sh < best) best = sh;
-      }
+    let p = -1, pp = -1;
+    for (let left = 0; left <= s; left++) {
+      const x = a.rows[left], y = b.rows[s - left];
+      if (x.p < 0 || y.p < 0) continue;
+      p = Math.max(p, x.p + y.p);
+      if (x.pp >= 0) pp = Math.max(pp, x.pp + y.p);
+      if (y.pp >= 0) pp = Math.max(pp, x.p + y.pp);
     }
+    rows.push({ p: Math.min(5, p), pp: Math.min(5, pp) });
+  }
+  const result = intern(rows);
+  a.next.set(b.id, result);
+  return result;
+}
+function stdShanten(t, fixedMelds) {
+  const left = combine(analyzeGroup(t, 0, 9, true), analyzeGroup(t, 9, 9, true));
+  const right = combine(analyzeGroup(t, 18, 9, true), analyzeGroup(t, 27, 7, false));
+  const group = combine(left, right);
+  let best = 8;
+  for (let s = 0; s <= 4; s++) {
+    const r = group.rows[s];
+    if (r.p < 0) break;
+    const total = Math.min(4, s + fixedMelds);
+    // Four sets and one head. Without a pair at most four groups count.
+    const partials = Math.max(Math.min(4 - total, r.p), Math.min(5 - total, r.pp));
+    best = Math.min(best, 8 - 2 * total - partials);
   }
   return best;
 }
