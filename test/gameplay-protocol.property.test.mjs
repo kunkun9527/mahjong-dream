@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from './helpers/gameplay-property.mjs';
 
+import { buildRiichiReloadScene } from '../mockjs/riichi_reload.mjs';
+import { encodeMsg } from '../mockjs/pb.mjs';
 globalThis.__mj = {};
 await import('../mock/proto.js');
 await import('../mock/data.js');
@@ -274,4 +276,29 @@ test('malformed inner actions cannot acknowledge prepare, consume a decision, or
   assert.deepEqual(replies, [[2, 2], [4, 2], [6, 2], [8, 2]]);
   assert.ok(!current.controls.some(control => control.phase === 'end'));
   assert.equal(s._clientSync.waitingTable, true);
+});
+
+test('property: snapshot requires exactly the authoritative visible hand, not merely its length', async () => {
+  await property({ seed: 0xfc114e, samples: 72,
+    generate: r => ({ seats: r() < 0.5 ? 3 : 4, changedAt: int(r, 14), change: r() < 0.5 }),
+    shrink: s => s.changedAt ? [{ ...s, changedAt: 0 }] : [],
+    check({ seats, changedAt, change }) {
+      const hand = [111, 121, 131, 141, 151, 161, 171, 181, 191, 211, 221, 231, 241, 251];
+      const start = encodeMsg('NtfGameStart', { zhuangSeat: 0, baoPreCard: 471, remainDuiCardNum: 50,
+        userInfos: Array.from({ length: seats }, (_, seat) => ({ seat, initScore: 35000, handCards: seat ? [] : hand })) });
+      const currentHand = [...hand].reverse();
+      if (change) currentHand[changedAt]++;
+      const engine = {
+        players: Array.from({ length: seats }, (_, seat) => ({ hand: seat ? [] : currentHand, score: 35000, melds: [] })),
+        humanTime: () => ({}), isFuriten: () => false, furitenTypes: () => [],
+        buildTingInfos: () => [], riichiFutureAnkanKinds: () => [], internalState: {},
+      };
+      const snapshot = buildRiichiReloadScene([[1003, start]], engine);
+      if (change) assert.equal(snapshot, null);
+      else {
+        assert.deepEqual(snapshot.offline2OnlineUserInfos[0].handCards, hand);
+        assert.ok(snapshot.offline2OnlineUserInfos.slice(1).every(user => !user.handCards.length));
+      }
+    },
+  });
 });

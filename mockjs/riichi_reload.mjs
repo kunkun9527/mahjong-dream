@@ -118,12 +118,17 @@ export function buildRiichiReloadScene(frames, engine, mySeat = 0) {
   const state = foldRiichiFrames(frames, mySeat);
   if (!state || state.remain <= 0 || engine.handEnded) return null;
   const me = engine.players[mySeat];
-  if (!me || state.players[mySeat].hand.length !== me.hand.length) return null;
+  const hand = state.players[mySeat]?.hand;
+  if (!me || !hand || hand.length !== me.hand.length) return null;
+  // A missing or stale frame can leave the same number of tiles but a different
+  // physical hand. Never send matching action buttons with mismatched cards.
+  const foldedTiles = hand.slice().sort((a, b) => a - b);
+  const currentTiles = me.hand.slice().sort((a, b) => a - b);
+  if (foldedTiles.some((tile, index) => tile !== currentTiles[index])) return null;
   const draw = engine._expectedDraw?.seat === mySeat ? engine._expectedDraw : null;
   const claim = engine._expectedClaim?.seat === mySeat ? engine._expectedClaim : null;
   if (claim && claim.card !== state.lastDiscard?.card) return null;
   // The human's drawn tile must be last in the hand; the rest of the hand order follows the notification fold result.
-  const hand = state.players[mySeat].hand;
   if (me.drawnTile != null && hand.includes(me.drawnTile) && state.cur.seat === mySeat) {
     hand.splice(hand.indexOf(me.drawnTile), 1);
     hand.push(me.drawnTile);
