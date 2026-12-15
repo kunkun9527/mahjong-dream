@@ -386,3 +386,32 @@ test('after a pause, timeout waits only for the remaining allowance plus network
   t.mock.timers.tick(7_999);
   assert.ok(engine._pending);
 });
+
+for (const kind of ['draw', 'claim']) {
+  for (const reconnect of [false, true]) {
+    test(`accepted early ${kind} cannot be charged by a late HUD-ready signal${reconnect ? ' after reconnect' : ''}`, async (t) => {
+      const engine = drawWindow(t, { deferHumanClock: true });
+      let action = { action: PlayAction.Normal, card: 111 };
+      if (kind === 'claim') {
+        engine.players[0].hand = [111, 112, 221];
+        engine.expectClaim(0, 1, 113, [PlayAction.Peng, PlayAction.Guo]);
+        action = { action: PlayAction.Peng, otherCards: [111, 112] };
+      }
+      const id = engine.humanClockState().id;
+      assert.equal(engine.humanClockState().running, false);
+      const result = kind === 'draw' ? engine.submitDraw(action) : engine.submitClaim(action);
+      assert.equal(result, Result.Succ);
+      if (reconnect) {
+        engine.setHumanPresent(false);
+        t.mock.timers.tick(40_000);
+        engine.setHumanPresent(true);
+      }
+      const lateReady = engine.markHumanReady(id);
+      t.mock.timers.tick(9000); // Hit both the base and bank, had HUD ready wrongly restarted time.
+      assert.deepEqual(await engine.waitHuman(kind), action);
+      assert.equal(engine.players[0].timeBank, 20, 'submission, not buffer consumption, ends decision timing');
+      assert.equal(lateReady, false);
+      assert.equal(engine.humanClockState(), null);
+    });
+  }
+}

@@ -12550,6 +12550,7 @@
     markHumanReady(id) {
       const clock = this._humanClock;
       if (!clock || clock.id !== id || clock.ready || !this.humanPresent || this.port.finished || this.port.replaying) return false;
+      if (this._bufferedDraw || this._bufferedClaim) return false;
       clock.ready = true;
       clock.runningSince = performance.now();
       this._publishHumanClock();

@@ -198,3 +198,35 @@ test('property: invalid physical draw and claim inputs leave the same window ava
       }
     } });
 });
+
+test('property: a ready signal cannot restart an already accepted early action', async (t) => {
+  mockDecisionTimers(t);
+  await property({
+    seed: 0x7da982ff, samples: 80,
+    generate: (r, i) => ({
+      claim: Boolean(i & 1), reconnect: Boolean(i & 2),
+      pre: Math.floor(r() * 2000), elapsed: 5001 + Math.floor(r() * 24000),
+    }),
+    shrink: (x) => x.elapsed > 5001 ? [{ ...x, elapsed: 5001 }] : [],
+    async check({ claim, reconnect, pre, elapsed }) {
+      const { engine } = engineFixture({ players: 3 });
+      engine.deferHumanClock = true;
+      const p = engine.players[0];
+      p.hand = [111, 112, 221];
+      p.drawnTile = 221;
+      if (claim) engine.expectClaim(0, 1, 113, [A.Peng, A.Guo]);
+      else engine.expectDraw(0, true, [A.Normal]);
+      const id = engine.humanClockState().id;
+      const action = claim ? { action: A.Peng, otherCards: [111, 112] } : { action: A.Normal, card: 221 };
+      assert.equal(claim ? engine.submitClaim(action) : engine.submitDraw(action), R.Succ);
+      if (reconnect) engine.setHumanPresent(false);
+      t.mock.timers.tick(pre);
+      if (reconnect) engine.setHumanPresent(true);
+      const ready = engine.markHumanReady(id);
+      t.mock.timers.tick(elapsed);
+      assert.deepEqual(await engine.waitHuman(claim ? 'claim' : 'draw'), action);
+      assert.equal(p.timeBank, 20);
+      assert.equal(ready, false);
+    },
+  });
+});

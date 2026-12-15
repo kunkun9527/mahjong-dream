@@ -88,6 +88,9 @@ export class DecisionWindow {
   markHumanReady(id) {
     const clock = this._humanClock;
     if (!clock || clock.id !== id || clock.ready || !this.humanPresent || this.port.finished || this.port.replaying) return false;
+    // A request can reach us before the HUD-ready bridge. The action receipt
+    // already froze this clock; do not restart it before the engine consumes it.
+    if (this._bufferedDraw || this._bufferedClaim) return false;
     clock.ready = true;
     clock.runningSince = performance.now();
     this._publishHumanClock();
