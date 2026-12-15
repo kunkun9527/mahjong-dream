@@ -223,9 +223,13 @@ test('a stale static-host tab cannot resurrect a match already finished in anoth
   assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: null });
   oldTab.emit('pagehide', {});
   assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: null });
+  assert.equal(oldTab.notices.length, 1);
+  assert.match(oldTab.notices[0], /another tab.*reload/i);
   send(oldTab);
   t.mock.timers.tick(300);
   assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: null });
+  assert.equal(oldTab.notices.length, 1);
+  assert.deepEqual(newTab.notices, []);
   newTab.host.snapshot = () => ({ activeMatch: null, nickname: 'new' });
   send(newTab);
   t.mock.timers.tick(300);

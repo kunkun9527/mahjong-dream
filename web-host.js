@@ -166,10 +166,12 @@
       });
       mj.server.quiet(!debug);
       var host = null, timer = null, storage, savedRaw = null, raw = null, saveError = null;
-      function storageFailed(error) {
+      function storageFailed(error, message) {
         // Keep the loaded profile in memory, but never retry writes against a possibly changed save.
-        saveError = new Error('Browser storage is unavailable. You can play, but your progress will not be saved.');
-        console.warn('[web-host] ' + saveError.message, error);
+        if (saveError) return;
+        saveError = new Error(message || 'Browser storage is unavailable. You can play, but your progress will not be saved.');
+        if (error) console.warn('[web-host] ' + saveError.message, error);
+        else console.warn('[web-host] ' + saveError.message);
         var notice = document.createElement('div');
         notice.id = 'mj-save-warning';
         notice.setAttribute('role', 'status');
@@ -205,8 +207,7 @@
           try {
             // A different page saved since we loaded or last saved. This page's in-memory profile is stale.
             if (storage.getItem(STORAGE_KEY) !== savedRaw) {
-              saveError = new Error('Another tab changed the save. Reload this tab before saving again.');
-              console.warn('[web-host] ' + saveError.message);
+              storageFailed(null, 'Another tab changed the save. Reload this tab before saving again.');
             } else {
               storage.setItem(STORAGE_KEY, next);
               savedRaw = next;
