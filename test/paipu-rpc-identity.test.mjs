@@ -35,3 +35,16 @@ test('favourites reject mismatched record identities without changing either rec
   assert.deepEqual(session.paipu.list({ condition: -2 }).map(entry => entry.id), [1]);
   assert.equal(drop(1, 'game1'), 0);
 });
+
+test('share perspective must be an actual seat of the retrieved record', () => {
+  const { rpc } = setup();
+  const get = id => rpc(20901, P.W().s(1, id).bytes());
+  for (const suffix of ['3', '99', '9999999999999999999999999999999999999999']) {
+    const result = get('game1@' + suffix);
+    assert.equal(result[1], 1);
+    assert.equal(result[3], undefined);
+  }
+  assert.equal(get('game1@0')[4], 0);
+  assert.equal(get('game1@2')[4], 2);
+  assert.ok(get('game1')[3]);
+});

@@ -876,8 +876,12 @@
     var match = id instanceof Uint8Array ? /^\s*([^@\s]+)(?:@(\d+))?\s*$/.exec(P.fromUtf8(id)) : null;
     var entry = sess.paipu && match ? sess.paipu.get(match[1]) : null;
     if (!entry) return [[20902, P.W().v(1, 1).bytes(), 1, null]];
+    var seat = match[2] === undefined ? null : Number(match[2]);
+    if (seat !== null && (!Number.isSafeInteger(seat) || !entry.summary.users.some(function (u) {
+      return u && u.seat === seat;
+    }))) return [[20902, P.W().v(1, 1).bytes(), 1, null]];
     var w = P.W().s(3, entry.record);
-    if (match[2]) w.v(4, Number(match[2]));
+    if (seat !== null) w.v(4, seat);
     if (entry.collected) w.v(5, 1);
     return [[20902, w.bytes(), 1, null]];
   };
