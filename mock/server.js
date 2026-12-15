@@ -290,6 +290,10 @@
   // Table lifecycle owns matchmaking generations, entry/exit and the current
   // hand's cache. It does not own the socket or decide when to release recovery.
   var Table = {};
+  Table.enterDemonstration = function (sess) {
+    sess.tableId = 100001;
+    return sess.tableId;
+  };
   Table.clearUi = function (sess) {
     sess.tableId = 0;
     sess.seat = -1;
@@ -327,6 +331,9 @@
     if (!this.riichi && (this.matchTimer || this.engineStartTimer)) Table.cancelPending(this);
   };
 
+  /** Bind transport without applying reconnect side effects. */
+  Session.prototype.bindSocket = function (socket) { this.socket = socket; };
+
   /** Release attached resources when the connection closes */
   Session.prototype.destroy = function () {
     this.cancelClientSync();
@@ -336,7 +343,7 @@
       try { this.riichi.stop(); } catch (e) { /* ignore */ }
       this.riichi = null;
     }
-    this.socket = null;
+    this.bindSocket(null);
   };
 
   /** Whether a match is in progress; disconnect auto-play, reconnect and replay all share this criterion. */
@@ -352,7 +359,7 @@
   /** Pause the session (keep the engine for reuse after reconnect). */
   Session.prototype.suspend = function () {
     Recovery.cancel(this);
-    this.socket = null;
+    this.bindSocket(null);
     Recovery.afterDetach(this);
   };
 
@@ -363,7 +370,7 @@
     if (this.socket !== socket && this.riichi && this.riichi.resetClientSettings) {
       this.riichi.resetClientSettings();
     }
-    this.socket = socket;
+    this.bindSocket(socket);
     Recovery.afterAttach(this);
     if (this.riichi) {
       // The engine's emit must be able to push to the new WS. The riichi engine uses an emit callback, so the engine has to be rebuilt
@@ -697,9 +704,9 @@
 
   /** 20009 EnterTable -> 20010 + 20011 broadcast */
   HANDLERS[20009] = function (sess) {
-    sess.tableId = 100001;
-    var body = P.W().v(1, 0).v(2, sess.tableId).bytes();
-    var bc = P.W().v(1, sess.tableId).v(2, sess.uid).bytes();
+    var tableId = Table.enterDemonstration(sess);
+    var body = P.W().v(1, 0).v(2, tableId).bytes();
+    var bc = P.W().v(1, tableId).v(2, sess.uid).bytes();
     return [[20010, body, 1, null], [20011, bc, 1, null]];
   };
 
@@ -1859,7 +1866,7 @@
       // The in-browser host (web-host.js) attaches the local profile and save callbacks to each new session.
       if (typeof MJ.server.onSessionCreated === 'function') MJ.server.onSessionCreated(this._session);
     }
-    this._session.socket = this;
+    this._session.bindSocket(this);
 
     log('[mock] opening virtual connection %s', this.url);
     // Trigger open asynchronously to simulate the real handshake timing (a synchronous trigger would fire before the caller has bound onopen)

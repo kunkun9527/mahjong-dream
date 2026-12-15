@@ -144,3 +144,18 @@ test('shop RPC validation preserves the explicit failure reply without dispatchi
   assert.equal(frame[24], undefined);
   assert.deepEqual(mock.userdata.serialize(), before);
 });
+
+test('the first virtual connection emits both demonstration-table frames in order with one table ID', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const server = mock;
+  const socket = new server.FakeWebSocket('ws://local/ws');
+  t.after(() => socket.close());
+  socket.binaryType = 'arraybuffer';
+  const seen = [];
+  socket.onmessage = ({ data }) => seen.push(P.dict(new Uint8Array(data)));
+  socket.onopen = () => socket.send(P.W().v(2, 20009).v(11, 87).bytes());
+  for (let i = 0; i < 4; i++) t.mock.timers.tick(1);
+  assert.deepEqual(seen.map(frame => [frame[2], frame[11], frame[27]]), [[20010, 87, 1], [20011, 87, 2]]);
+  assert.equal(P.get(seen[0][3], 2), 100001);
+  assert.equal(P.get(seen[1][3], 1), 100001);
+});
