@@ -1111,7 +1111,9 @@
         if (pendingSync.waitingTable) {
           // A new Unity page is still in the lobby. Reuse the real table-entry handshake;
           // never send GameStart/history until its own ReqPrepare proves the table loaded.
-          sess.push(20408, P.W().s(2, encTableInfo(sess, false)).bytes(), 1, null);
+          sess.push(20408, P.W().s(2, encTableInfo(sess, false)).bytes(), 1, null, null, function () {
+            if (sess._clientSync === pendingSync) pendingSync.tableAnnounced = true;
+          });
           for (var seat = 0; seat < sess.table.robots.length; seat++) {
             var robot = sess.table.robots[seat];
             sess.push(20164, P.W().v(1, robot.uid).bytes(), 1, null);
@@ -1640,11 +1642,15 @@
     var d = P.dict(payload);
     var msgType = d[1] || 0;
     var inner = (d[100] instanceof Uint8Array) ? d[100] : new Uint8Array(0);
+    var sync = sess._clientSync;
+    // A Prepare left over from the previous view cannot start the cold-page replay
+    // before this connection has actually received its table-entry notification.
+    if (msgType === 1 && sync && sync.waitingTable && !sync.tableAnnounced) return [];
     log('  <riichi> %s %dB', riichiName(msgType), inner.length);
     // Record this request's seq so the Rsp* frames the engine pushes synchronously can echo it (e.g. ReqPrepare -> RspPrepare)
     sess._reqSeq = seq || 0;
     r.handleClient(msgType, inner);
-    var sync = sess._clientSync;
+    sync = sess._clientSync;
     if (msgType === 1 && sync && sync.waitingTable) {
       sync.waitingTable = false;
       replayHand(sess, 0);
