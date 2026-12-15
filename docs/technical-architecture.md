@@ -635,10 +635,10 @@ userdata/profile.json
 `GameRecord.ones` 每小局一个 `OneGameRecord`，每步 `OneGameRecordStep` 把 riichi `Ntf*` 放在字段号 `msgType - 1000`，另带 101 `stepType`（= msgType）和 102 时间（毫秒）。客户端 `MGWatchGameManager` 按 stepType 分派。
 
 - **全员明牌**：引擎对 `NtfGameStart`、`NtfSendCard` 的 `emit` 传第三个参数（所有手牌/摸牌明示），`RiichiSession.send` 用它编码进 `paipuHands`；客户端仍只收到遮盖版。回放界面的 Show Hands 等开关由原客户端自己处理。
-- **保存**：`mock/server.js` 的 `savePaipu` 在整场结束（`onFinish`）时组装 `GameRecord`，交给 `mockjs/paipu.mjs` 的同步内存 store；出错只记日志，不影响结算。
+- **保存**：`mock/server.js` 的 `savePaipu` 在整场结束（`onFinish`）时组装 `GameRecord`，交给 `mockjs/paipu.mjs` 的同步内存 store；出错不改变结算。任一步主通知或全明专用版编码失败，都不发布该场残谱，绝不以遮盖版冒充全明版。系统时钟回拨时记录时间不倒退。
 - **数量**：未收藏的保留最近 100 场，收藏的不裁剪；取消收藏后按同一上限裁剪。四麻东风约 30 KB，四麻半庄约 77 KB，三麻半庄约 41 KB。
 - **持久化**：store 通过 `save/remove` 回调落盘。浏览器宿主每条一行 IndexedDB；IndexedDB 不可用时只留在本页内存。Node 宿主为 `userdata/paipu/<id>.json`（record 为 base64，原子写入，同一记录的写/删排队），读不出的文件跳过。
-- **导出/导入**：存档修改器导出的 JSON 带 `paipu` 数组（record 为 base64），所以 `MAX_API_BODY` 提到 64 MB；导入时文件没有 `paipu` 字段就保留现有牌谱。Reset Match Records 不动牌谱，New Account 清空。
+- **导出/导入**：存档修改器导出的 JSON 带 `paipu` 数组（record 为 base64），所以 `MAX_API_BODY` 提到 64 MB；导入时文件没有 `paipu` 字段就保留现有牌谱。Reset Match Records 不动牌谱，New Account 清空。显式替换先校验，档案保存成功后再等待牌谱保存和淘汰确认；两部分不是同一事务，失败时会说明部分保存，不能视为整套回滚。历史本地行按可编码摘要隔离，分享 ID 冲突时保留最新可查项，不在加载时删除磁盘文件。收藏如同时提交两个编号必须匹配，分享视角须是该场存在的座位。
 - **牌山面板**：回放的 Wall 按钮显示该局牌山、牌山代码和盐，数据来自每局 `NtfGameStop`（见 10.0.2）。
 - 回归：`test/paipu.test.mjs`。
 

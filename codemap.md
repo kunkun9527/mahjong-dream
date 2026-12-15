@@ -50,3 +50,7 @@
 ## 2026-12 验证索引
 
 [审查报告](docs/audits/full-review-2026-12.md)按提交列出反例。恢复先看 `mock/server.js` 的 replayHand / ackClientSync 与 `clock-bridge.js` 的 canConfirm，再核对 `test/riichi-reload-server.test.mjs`、`test/clock-bridge.test.mjs`。持久化先看共享档案与牌谱，再看两个宿主；用 `test/paipu.test.mjs`、`test/local-service.test.mjs`、`test/host-diagnostics.test.mjs` 验证。
+
+## AI、NPC 和牌谱验收
+
+[本轮审查](docs/audits/ai-npc-paipu-2026-12.md)列出复跑命令。策略入口看 `mockjs/riichi_ai_policy.mjs`，读牌看 `mockjs/riichi_ai_read.mjs`；整场录制从 `mockjs/browser_entry.mjs` 到 `mock/server.js`、`mockjs/paipu.mjs`。回放核对器在 `test/helpers/paipu-replay.mjs`，由 `test/paipu-replay-audit.test.mjs` 和 `test/paipu-special.test.mjs` 驱动。

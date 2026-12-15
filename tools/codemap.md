@@ -20,3 +20,5 @@
 - 计时派生需临时 `wabt@1.0.39`（npm exec）与 Python `wasmtime==50.0.1`、`brotlicffi==1.2.0.0`，不是项目依赖。
 
 - 2026-12：结算演示的独立 HTTP 服务只提供注入的游戏页、所需脚本和公开资源，不能用于浏览仓库。可用 `test/local-service.test.mjs` 验证；测试传入端口 0，不启动 Edge 或 Chrome。
+
+- `ai_benchmark.mjs` 支持 `npc:advanced` 等带风格标签、`old:advanced --baseline=路径`、同档同座风格对照及分段合并，未终局直接失败；见[盲测登记](../docs/audits/ai-npc-paipu-2026-12.md)。
