@@ -313,47 +313,20 @@
   };
   /** Pause the session (keep the engine for reuse after reconnect). */
   Session.prototype.suspend = function () {
-    this.cancelClientSync();
+    Recovery.cancel(this);
     this.socket = null;
-    if (this.liveMatch()) this._needsResync = true;
-    this.updateHumanPresence();
+    Recovery.afterDetach(this);
   };
 
   /** On reconnect, attach the old session's engine to the new WS */
   Session.prototype.resume = function (socket) {
     this.cancelClientSync();
-    var self = this;
     if (this.socket !== socket) this.shopReplies = new Map();
     if (this.socket !== socket && this.riichi && this.riichi.resetClientSettings) {
       this.riichi.resetClientSettings();
     }
     this.socket = socket;
-    this._canReload = false; this._clientIdentified = false;
-    this.replaying = false;
-    this._replayStarted = false;
-    if (this._resyncTimer) { clearTimeout(this._resyncTimer); this._resyncTimer = null; }
-    // Timing marks for the reconnect chain: WS back -> login/userdata -> 20162 -> replay done. They show where the wait comes from.
-    this._reconnectAt = nowMs();
-    if (this.liveMatch()) stampLog('[mock] reconnect: session taken over, push paused, waiting for client 20162');
-    else stampLog('[mock] connect: session taken over, no match in progress');
-
-    // After reconnecting, the client must first log in and pull user data before it sends 20162 to ask "am I still in a match?";
-    // in the captures this gap is about 4 seconds. During this time the engine keeps running, and if pushes went live, the client would
-    // first see "the current turn" and then the replayed "start of the match", and the table would be scrambled.
-    // So on reconnect, pushes are suspended and queued, then filled in order when 20162 triggers the replay.
-    if (this.liveMatch()) {
-      this.replaying = true;
-      this._needsResync = true;
-      this.updateHumanPresence();
-      // Do not charge an invisible table if the client never requests synchronization. Retry the connection instead.
-      this._resyncTimer = setTimeout(function () {
-        self._resyncTimer = null;
-        if (!self.replaying) return;
-        stampLog('[mock] no 20162 within 10s after reconnect; staying frozen and retrying connection');
-        if (self.socket && self.socket.readyState === OPEN) self.socket.close(1012, 'resync-timeout');
-      }, 10000);
-    }
-    this.updateHumanPresence();
+    Recovery.afterAttach(this);
     if (this.riichi) {
       // The engine's emit must be able to push to the new WS. The riichi engine uses an emit callback, so the engine has to be rebuilt
       // Only keep the riichi reference here; Server.prototype.push then sends through the socket.
@@ -362,21 +335,7 @@
 
   /** Host-only messages are connection-scoped; they never enter the game's binary dispatcher. */
   Session.prototype.clientControl = function (control, socket) {
-    if (!control || socket !== this.socket || socket.readyState !== OPEN) return false;
-    if (typeof control.mjClientId === 'string' && /^[a-z0-9-]{1,128}$/.test(control.mjClientId)) {
-      if (this._clientIdentified) return this._clientId === control.mjClientId;
-      this._canReload = this._tableClientId === control.mjClientId;
-      this._clientId = control.mjClientId; this._clientIdentified = true;
-      return true;
-    }
-    if (Number.isSafeInteger(control.mjClockReady)) {
-      var engine = this.riichi && this.riichi.engine;
-      if (!engine || this.replaying || this._needsResync || engine.humanClockState()?.id !== control.mjClockReady) return false;
-      var started = engine.markHumanReady(control.mjClockReady);
-      this._tableClientId = this._clientId;
-      return started;
-    }
-    return this.ackClientSync(control.mjSyncAck, socket);
+    return Recovery.control(this, control, socket);
   };
 
   /** Pack one downstream frame. extra: extra wrapper fields { fn: value } */
@@ -396,7 +355,7 @@
     if (extra && extra[12] !== undefined) w.v(12, extra[12]);
     if (extra && extra[24] !== undefined) w.s(24, extra[24]);
     w.v(27, this.counter);
-    if (msgId === 20163 && this._clientSync && !this._clientSync.counter) this._clientSync.counter = this.counter;
+    Recovery.observeReply(this, msgId);
     if (extra && extra[29] !== undefined) w.s(29, extra[29]);
     return w.bytes();
   };
@@ -1066,7 +1025,7 @@
       return [];
     }
     var live = !!(sess.table && sess.liveMatch());
-    if (live) { sess._needsResync = true; sess.updateHumanPresence(); }
+    if (live) Recovery.freeze(sess);
     stampLog('  [resync] got 20162, time since WS restore ' + (sess._reconnectAt == null ? -1 : nowMs() - sess._reconnectAt) +
       'ms, in progress=' + (live ? 1 : 0));
 
@@ -1089,65 +1048,134 @@
       }
     }
 
-    if (live && !sess._replayStarted) {
-      sess._replayStarted = true;
-      var pendingSync = sess.beginClientSync(cut >= 0);
-      pendingSync.waitingTable = !sess._canReload;
-      stampLog('  [resync] match in progress, returning TableInfo, ' + (cut >= 0
-        ? 'with position snapshot, only resending newer frames' : 'preparing to replay this match ' + sess.handFrames.length + ' frames'));
-      // After 20163 the official server actively pushes NtfPrepare/NtfGameStart to resync the match.
-      // A position snapshot covers the prefix when available; otherwise replay this hand's notifications
-      // in order after the real table-entry handshake (a dealt hand skips NtfToPrepare).
-      // Frames produced by AI draws/discards during the disconnect are also in the cache (onFrame bookkeeping and push are independent), and are filled in too.
-      //
-      // Live pushes must be suspended [immediately] here: they cannot wait until replayHand actually starts. During this interval,
-      // while the client switches back to the table, the engine keeps drawing and discarding, and those new frames would go out before the replay,
-      // so the client would see "the current turn" before "the start of the match", and the match would be scrambled.
-      sess.replaying = true;
-      if (sess._resyncTimer) { clearTimeout(sess._resyncTimer); sess._resyncTimer = null; }
-      var cutFrames = sess.handFrames, syncSocket = sess.socket;
-      setTimeout(function () {
-        if (sess.socket !== syncSocket || sess._clientSync !== pendingSync) return;
-        if (pendingSync.waitingTable) {
-          // A new Unity page is still in the lobby. Reuse the real table-entry handshake;
-          // never send GameStart/history until its own ReqPrepare proves the table loaded.
-          sess.push(20408, P.W().s(2, encTableInfo(sess, false)).bytes(), 1, null, null, function () {
-            if (sess._clientSync === pendingSync) pendingSync.tableAnnounced = true;
-          });
-          for (var seat = 0; seat < sess.table.robots.length; seat++) {
-            var robot = sess.table.robots[seat];
-            sess.push(20164, P.W().v(1, robot.uid).bytes(), 1, null);
-            sess.push(20014, P.W().s(1, encTableUser(seat + 1, robot, true)).v(2, sess.table.roomType || 7).bytes(), 1, null);
-          }
-          var prepareFrame = sess.handFrames.find(function (frame) { return frame[0] === RIICHI_NTF_TO_PREPARE; });
-          if (prepareFrame) sess.push(20018, encodeKRiichi(prepareFrame[0], prepareFrame[1]), 1, null);
-          stampLog('[resync] new page waiting for table to be ready, then replaying this match');
-        } else replayHand(sess, sess.handFrames === cutFrames ? cut : 0);
-      }, 150);
-    } else if (!live) {
-      stampLog('  [resync] no match in progress');
-    }
+    if (live && !sess._replayStarted) Recovery.schedule(sess, cut);
+    else if (!live) stampLog('  [resync] no match in progress');
     return [[20163, w.bytes(), 1, null]];
   };
 
-  Session.prototype.cancelClientSync = function () {
-    if (this._clientSync) clearTimeout(this._clientSync.timer);
-    this._clientSync = null;
+  // Private recovery coordinator: Session owns transport attachment and the table;
+  // only this coordinator advances the recovery handshake and its deadlines.
+  var Recovery = {};
+  Recovery.freeze = function (sess) {
+    sess._needsResync = true;
+    sess.updateHumanPresence();
+  };
+  Recovery.restore = function (sess) { sess.replaying = true; };
+  Recovery.observeReply = function (sess, msgId) {
+    if (msgId === 20163 && sess._clientSync && !sess._clientSync.counter) sess._clientSync.counter = sess.counter;
+  };
+  Recovery.tableReady = function (sess, accepted, msgType) {
+    var sync = sess._clientSync;
+    if (accepted !== false && msgType === 1 && sync && sync.waitingTable) {
+      sync.waitingTable = false;
+      replayHand(sess, 0);
+    }
+  };
+  Recovery.afterDetach = function (sess) {
+    if (sess.liveMatch()) sess._needsResync = true;
+    sess.updateHumanPresence();
+  };
+  Recovery.afterAttach = function (sess) {
+    var self = sess;
+    sess._canReload = false; sess._clientIdentified = false;
+    sess.replaying = false;
+    sess._replayStarted = false;
+    if (sess._resyncTimer) { clearTimeout(sess._resyncTimer); sess._resyncTimer = null; }
+    // Timing marks for the reconnect chain: WS back -> login/userdata -> 20162 -> replay done. They show where the wait comes from.
+    sess._reconnectAt = nowMs();
+    if (sess.liveMatch()) stampLog('[mock] reconnect: session taken over, push paused, waiting for client 20162');
+    else stampLog('[mock] connect: session taken over, no match in progress');
+
+    // After reconnecting, the client must first log in and pull user data before it sends 20162 to ask "am I still in a match?";
+    // in the captures this gap is about 4 seconds. During this time the engine keeps running, and if pushes went live, the client would
+    // first see "the current turn" and then the replayed "start of the match", and the table would be scrambled.
+    // So on reconnect, pushes are suspended and queued, then filled in order when 20162 triggers the replay.
+    if (sess.liveMatch()) {
+      sess.replaying = true;
+      sess._needsResync = true;
+      sess.updateHumanPresence();
+      // Do not charge an invisible table if the client never requests synchronization. Retry the connection instead.
+      sess._resyncTimer = setTimeout(function () {
+        self._resyncTimer = null;
+        if (!self.replaying) return;
+        stampLog('[mock] no 20162 within 10s after reconnect; staying frozen and retrying connection');
+        if (self.socket && self.socket.readyState === OPEN) self.socket.close(1012, 'resync-timeout');
+      }, 10000);
+    }
+    sess.updateHumanPresence();
+  };
+  Recovery.schedule = function (sess, cut) {
+    sess._replayStarted = true;
+    var pendingSync = Recovery.begin(sess, cut >= 0);
+    pendingSync.waitingTable = !sess._canReload;
+    stampLog('  [resync] match in progress, returning TableInfo, ' + (cut >= 0
+      ? 'with position snapshot, only resending newer frames' : 'preparing to replay this match ' + sess.handFrames.length + ' frames'));
+    // After 20163 the official server actively pushes NtfPrepare/NtfGameStart to resync the match.
+    // A position snapshot covers the prefix when available; otherwise replay this hand's notifications
+    // in order after the real table-entry handshake (a dealt hand skips NtfToPrepare).
+    // Frames produced by AI draws/discards during the disconnect are also in the cache (onFrame bookkeeping and push are independent), and are filled in too.
+    //
+    // Live pushes must be suspended [immediately] here: they cannot wait until replayHand actually starts. During this interval,
+    // while the client switches back to the table, the engine keeps drawing and discarding, and those new frames would go out before the replay,
+    // so the client would see "the current turn" before "the start of the match", and the match would be scrambled.
+    sess.replaying = true;
+    if (sess._resyncTimer) { clearTimeout(sess._resyncTimer); sess._resyncTimer = null; }
+    var cutFrames = sess.handFrames, syncSocket = sess.socket;
+    setTimeout(function () {
+      if (sess.socket !== syncSocket || sess._clientSync !== pendingSync) return;
+      if (pendingSync.waitingTable) {
+        // A new Unity page is still in the lobby. Reuse the real table-entry handshake;
+        // never send GameStart/history until its own ReqPrepare proves the table loaded.
+        sess.push(20408, P.W().s(2, encTableInfo(sess, false)).bytes(), 1, null, null, function () {
+          if (sess._clientSync === pendingSync) pendingSync.tableAnnounced = true;
+        });
+        for (var seat = 0; seat < sess.table.robots.length; seat++) {
+          var robot = sess.table.robots[seat];
+          sess.push(20164, P.W().v(1, robot.uid).bytes(), 1, null);
+          sess.push(20014, P.W().s(1, encTableUser(seat + 1, robot, true)).v(2, sess.table.roomType || 7).bytes(), 1, null);
+        }
+        var prepareFrame = sess.handFrames.find(function (frame) { return frame[0] === RIICHI_NTF_TO_PREPARE; });
+        if (prepareFrame) sess.push(20018, encodeKRiichi(prepareFrame[0], prepareFrame[1]), 1, null);
+        stampLog('[resync] new page waiting for table to be ready, then replaying this match');
+      } else replayHand(sess, sess.handFrames === cutFrames ? cut : 0);
+    }, 150);
+  };
+  Recovery.control = function (sess, control, socket) {
+    if (!control || socket !== sess.socket || socket.readyState !== OPEN) return false;
+    if (typeof control.mjClientId === 'string' && /^[a-z0-9-]{1,128}$/.test(control.mjClientId)) {
+      if (sess._clientIdentified) return sess._clientId === control.mjClientId;
+      sess._canReload = sess._tableClientId === control.mjClientId;
+      sess._clientId = control.mjClientId; sess._clientIdentified = true;
+      return true;
+    }
+    if (Number.isSafeInteger(control.mjClockReady)) {
+      var engine = sess.riichi && sess.riichi.engine;
+      if (!engine || sess.replaying || sess._needsResync || engine.humanClockState()?.id !== control.mjClockReady) return false;
+      var started = engine.markHumanReady(control.mjClockReady);
+      sess._tableClientId = sess._clientId;
+      return started;
+    }
+    return Recovery.ack(sess, control.mjSyncAck, socket);
+  };
+
+  Recovery.cancel = function (sess) {
+    if (sess._clientSync) clearTimeout(sess._clientSync.timer);
+    sess._clientSync = null;
   };
   /** Leaving or replacing a table also retires its recovery gate and deadlines. */
-  Session.prototype.resetTableSync = function () {
-    this.cancelClientSync();
-    if (this._resyncTimer) { clearTimeout(this._resyncTimer); this._resyncTimer = null; }
-    this._needsResync = false;
-    this.replaying = false;
-    this._replayStarted = false;
-    this._tableClientId = null;
-    this._retryWithoutSnapshot = false;
+  Recovery.resetTable = function (sess) {
+    Recovery.cancel(sess);
+    if (sess._resyncTimer) { clearTimeout(sess._resyncTimer); sess._resyncTimer = null; }
+    sess._needsResync = false;
+    sess.replaying = false;
+    sess._replayStarted = false;
+    sess._tableClientId = null;
+    sess._retryWithoutSnapshot = false;
   };
-  Session.prototype.beginClientSync = function (reload) {
-    this.cancelClientSync();
-    var self = this, socket = this.socket;
-    var sync = this._clientSync = { id: uuid4(), socket: socket, counter: 0, pending: 0, end: false };
+  Recovery.begin = function (sess, reload) {
+    Recovery.cancel(sess);
+    var self = sess, socket = sess.socket;
+    var sync = sess._clientSync = { id: uuid4(), socket: socket, counter: 0, pending: 0, end: false };
     if (socket && socket._sync) socket._sync({ phase: 'start', id: sync.id, reload: !!reload });
     sync.timer = setTimeout(function () {
       if (self._clientSync !== sync || self.socket !== socket) return;
@@ -1162,24 +1190,37 @@
     stampLog('[resync] waiting for client consume confirmation id=' + sync.id + ' snapshot=' + !!reload);
     return sync;
   };
-  Session.prototype.ackClientSync = function (ack, socket) {
-    var sync = this._clientSync;
-    if (!sync || sync.socket !== socket || this.socket !== socket || socket.readyState !== OPEN ||
+  Recovery.ack = function (sess, ack, socket) {
+    var sync = sess._clientSync;
+    if (!sync || sync.socket !== socket || sess.socket !== socket || socket.readyState !== OPEN ||
         !sync.end || !ack || ack.id !== sync.id || ack.counter !== sync.counter) return false;
-    if (sync.frames !== this.handFrames || sync.index !== this.handFrames.length) {
-      var from = sync.frames === this.handFrames ? sync.index : 0;
-      this.beginClientSync(false);
-      replayHand(this, from);
+    if (sync.frames !== sess.handFrames || sync.index !== sess.handFrames.length) {
+      var from = sync.frames === sess.handFrames ? sync.index : 0;
+      Recovery.begin(sess, false);
+      replayHand(sess, from);
       return false;
     }
-    this.cancelClientSync();
-    this._retryWithoutSnapshot = false;
-    this._tableClientId = this._clientId;
-    this.replaying = false; this._replayStarted = false;
-    playerBack(this);
+    Recovery.cancel(sess);
+    sess._retryWithoutSnapshot = false;
+    sess._tableClientId = sess._clientId;
+    sess.replaying = false; sess._replayStarted = false;
+    playerBack(sess);
     if (socket._sync) socket._sync({ phase: 'complete', id: sync.id });
     stampLog('[resync] client consume complete id=' + sync.id + ' counter=' + sync.counter);
     return true;
+  };
+
+  Session.prototype.cancelClientSync = function () {
+    return Recovery.cancel(this);
+  };
+  Session.prototype.resetTableSync = function () {
+    return Recovery.resetTable(this);
+  };
+  Session.prototype.beginClientSync = function (reload) {
+    return Recovery.begin(this, reload);
+  };
+  Session.prototype.ackClientSync = function (ack, socket) {
+    return Recovery.ack(this, ack, socket);
   };
 
   /** Disconnect-reconnect: resend this hand's cached 20018 notification frames in order so the client rebuilds the position.
@@ -1582,7 +1623,7 @@
       g.onFinish = function (scores, engine) { onFinish.call(g, scores, engine); resolve(); };
     });
     // Frames produced while replaying only fill the hand cache; the client gets them through 20162 like any reconnect.
-    sess.replaying = true;
+    Recovery.restore(sess);
     var eng = g.ensureEngine();
     var caughtUp = g.replayDone.then(function () {
       if (!opts.finish) return;
@@ -1678,11 +1719,7 @@
     // Record this request's seq so the Rsp* frames the engine pushes synchronously can echo it (e.g. ReqPrepare -> RspPrepare)
     sess._reqSeq = seq || 0;
     var handled = r.handleClient(msgType, inner);
-    sync = sess._clientSync;
-    if (handled !== false && msgType === 1 && sync && sync.waitingTable) {
-      sync.waitingTable = false;
-      replayHand(sess, 0);
-    }
+    Recovery.tableReady(sess, handled, msgType);
     return [];
   };
 
