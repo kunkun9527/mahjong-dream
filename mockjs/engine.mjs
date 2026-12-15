@@ -1037,11 +1037,15 @@ var GameEngine = class {
     };
   }
   // ================= Calls =================
+  pendingFourKanAbort() {
+    return this.kanCount === 4
+      && !this.players.some((p) => p.melds.filter((meld) => meld.type === "kan" || meld.type === "ankan").length === 4);
+  }
   claimActions(seat, discarderSeat, card) {
     const p = this.players[seat];
     const acts = [];
     if (this.canRon(p, card)) acts.push(PlayAction.Hu);
-    if (!p.riichi) {
+    if (!p.riichi && !this.pendingFourKanAbort()) {
       const cnt = p.hand.filter((t) => kindOf2(t) === kindOf2(card)).length;
       if (cnt >= 3 && this.kanCount < 4 && this.remain > 1) acts.push(PlayAction.MingGang);
       if (cnt >= 2 && this.remain > 0) acts.push(PlayAction.Peng);
@@ -1117,8 +1121,7 @@ var GameEngine = class {
         && !all.some((claim) => claim.seat === p.seat && claim.action === PlayAction.Hu)) this.markPassedRon(p);
     }
     // A fourth kan can still be a rinshan tsumo; after it, discards are settled for ron first, then the hand is drawn; no further pon/chi.
-    if (this.kanCount === 4 && !all.some((claim) => claim.action === PlayAction.Hu)
-      && !this.players.some((p) => p.melds.filter((meld) => meld.type === "kan" || meld.type === "ankan").length === 4)) {
+    if (this.pendingFourKanAbort() && !all.some((claim) => claim.action === PlayAction.Hu)) {
       this.confirmRiichiDeclaration(this.players[discarderSeat]);
       await this.abortiveDraw(LiuJuType.SiGang, discarderSeat);
       return;

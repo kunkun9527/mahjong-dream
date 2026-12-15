@@ -15489,11 +15489,14 @@
       };
     }
     // ================= Calls =================
+    pendingFourKanAbort() {
+      return this.kanCount === 4 && !this.players.some((p) => p.melds.filter((meld) => meld.type === "kan" || meld.type === "ankan").length === 4);
+    }
     claimActions(seat, discarderSeat, card) {
       const p = this.players[seat];
       const acts = [];
       if (this.canRon(p, card)) acts.push(PlayAction.Hu);
-      if (!p.riichi) {
+      if (!p.riichi && !this.pendingFourKanAbort()) {
         const cnt = p.hand.filter((t) => kindOf2(t) === kindOf2(card)).length;
         if (cnt >= 3 && this.kanCount < 4 && this.remain > 1) acts.push(PlayAction.MingGang);
         if (cnt >= 2 && this.remain > 0) acts.push(PlayAction.Peng);
@@ -15563,7 +15566,7 @@
       for (const p of this.players) {
         if (p.seat !== discarderSeat && (canQiang[p.seat]?.includes(PlayAction.Hu) || p.waits?.includes(kindOf2(card))) && !all.some((claim2) => claim2.seat === p.seat && claim2.action === PlayAction.Hu)) this.markPassedRon(p);
       }
-      if (this.kanCount === 4 && !all.some((claim2) => claim2.action === PlayAction.Hu) && !this.players.some((p) => p.melds.filter((meld) => meld.type === "kan" || meld.type === "ankan").length === 4)) {
+      if (this.pendingFourKanAbort() && !all.some((claim2) => claim2.action === PlayAction.Hu)) {
         this.confirmRiichiDeclaration(this.players[discarderSeat]);
         await this.abortiveDraw(LiuJuType.SiGang, discarderSeat);
         return;

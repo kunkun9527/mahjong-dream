@@ -105,11 +105,10 @@ for (const players of [3, 4]) {
     const claimant = engine.players[2];
     giveHand(engine, 2, '77z567p456s689s45s');
     engine.updateWaits(claimant);
-    const actions = engine.claimActions(2, 0, 472);
-    assert.ok(actions.includes(A.Peng));
-    assert.equal(actions.includes(A.Hu), false);
-    engine.aiClaim = () => ({ action: A.Peng, otherCards: claimant.hand.filter((tile) => Math.floor(tile / 10) === 47) });
+    assert.equal(claimant.hand.filter((tile) => Math.floor(tile / 10) === 47).length, 2);
+    assert.deepEqual(engine.claimActions(2, 0, 472), [], 'a physical pon must not be offered on a ron-only discard');
     engine.executeClaim = async () => { assert.fail('the fourth-kan discard cannot be ponned'); };
+    engine.aiClaim = () => { assert.fail('no AI choice is due on this ron-only discard'); };
     assert.equal(await engine.processTurnAction(0, A.Normal, 472, true), R.Succ);
     assert.equal(frames.find((f) => f.event === RiichiMsg.ENtfGameStop).payload.liuJuType, LiuJuType.SiGang);
   });
@@ -151,6 +150,7 @@ for (const players of [3, 4]) {
 
     const other = engineFixture({ players }).engine;
     other.kanCount = 4;
+    other.players[1].melds = ["1111p", "2222p", "3333p", "4444p"].map((cards) => ({ type: "ankan", tiles: tiles(cards) }));
     other.players[0].hand = tiles('9999p123s456s55z7z9s');
     other.players[0].drawnTile = 391;
     other.players[0].melds = [{ type: 'pon', tiles: tiles('888p'), from: 1 }];
