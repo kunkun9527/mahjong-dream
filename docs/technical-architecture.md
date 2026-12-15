@@ -477,7 +477,7 @@ sequenceDiagram
 
 真人超时会自动摸切或跳过鸣牌；超时后迟到的等价请求（Pass、同一张摸切）由 `ackTimedOut` 幂等回成功、不生效，让客户端收起按钮；断线后引擎把真人席视为 AI。同步重复包由 `_processing` 和 expected-window 状态防止重放。
 
-每个鸣牌窗口都必须以 `NtfQiangCardEnd` 收尾：有人鸣牌时携带副露，无人鸣牌时 `seats=[]`、`action=Guo`。真人过牌（含超时）还要先下发本人 seat 的 `NtfQiangCard{action:Guo}`：客户端只在收到本人 seat 的 Guo/Hu 时收起鸣牌按钮（事件 30012）。窗口静默结束会让鸣牌阶段的数据与按钮留在界面里，后续碰/吃/杠点击在客户端就被吞掉，服务端收不到请求。同理，真人只要提交过鸣牌、最后没被执行（被荣和或近家/更高优先级动作抢走、或本人这份 payload 未通过二次校验），也要补发本人 Guo 通知；鸣牌没落地时窗口按空窗口收尾轮到下一家，不能留下无回合的牌桌。窗口早已关闭后才到达的鸣牌请求回错误码，同时补发本人 Guo 与 `seats=[]` 的 `NtfQiangCardEnd`，把客户端的过期鸣牌状态复位。荣和同样是一次鸣牌裁决：先补发每个和牌者的 `NtfQiangCard{action:Hu}`，再发 `seats=和牌者`、`action=Hu` 的 `NtfQiangCardEnd`，然后才是 `NtfGameStop`；只发 `NtfGameStop` 会让客户端停在鸣牌阶段，没有和牌动画。
+每个鸣牌窗口都必须以 `NtfQiangCardEnd` 收尾（包括跨家四杠后无人荣和，先关窗再发流局结算）：有人鸣牌时携带副露，无人鸣牌时 `seats=[]`、`action=Guo`。真人过牌（含超时）还要先下发本人 seat 的 `NtfQiangCard{action:Guo}`：客户端只在收到本人 seat 的 Guo/Hu 时收起鸣牌按钮（事件 30012）。窗口静默结束会让鸣牌阶段的数据与按钮留在界面里，后续碰/吃/杠点击在客户端就被吞掉，服务端收不到请求。同理，真人只要提交过鸣牌、最后没被执行（被荣和或近家/更高优先级动作抢走、或本人这份 payload 未通过二次校验），也要补发本人 Guo 通知；鸣牌没落地时窗口按空窗口收尾轮到下一家，不能留下无回合的牌桌。真正不存在待裁决动作的活动牌桌收到旧鸣牌请求时回错误码，同时补发本人 Guo 与 `seats=[]` 的 `NtfQiangCardEnd`，把客户端的过期鸣牌状态复位。荣和同样是一次鸣牌裁决：先补发每个和牌者的 `NtfQiangCard{action:Hu}`，再发 `seats=和牌者`、`action=Hu` 的 `NtfQiangCardEnd`，然后才是 `NtfGameStop`；只发 `NtfGameStop` 会让客户端停在鸣牌阶段，没有和牌动画。
 
 ### 10.4 已覆盖的规则重点
 
