@@ -150,17 +150,16 @@ function publicContext(engine, seat, hypothetical = null, level = 'intermediate'
   const danger = engine.dangerKinds(seat);
   const scores = engine.players.map((player) => player.score);
   const others = scores.filter((_, s) => s !== seat);
-  const sorted = scores.slice().sort((a, b) => b - a);
-  const placement = sorted.indexOf(p.score);
+  const placement = rankOf(engine, scores, seat);
   const allLast = engine.isAllLast();
   const dealer = seat === engine.dealerSeat;
   const threatLoss = threatLossOf(engine, seat, danger);
   const style = resolveStyle(engine, seat);
   // Seat adjustment: when All Last is ahead, deal-in costs more and point value is lower; in last place it is the opposite.
-  // A placement-minded style applies it at every level and more strongly.
+  // A placement-minded style can strengthen existing analysis, not grant it to basic.
   let gainScale = 1;
   let lossScale = 1;
-  if (allLast && (level !== 'basic' || style.placement > 1)) {
+  if (allLast && level !== 'basic') {
     const k = style.placement;
     const lead = p.score - Math.max(...others);
     if (placement === 0 && lead > 0) {
@@ -208,19 +207,23 @@ function publicContext(engine, seat, hypothetical = null, level = 'intermediate'
 // Seat chip (only used in utility under All Last).
 const PLACEMENT_UMA = { 3: [15000, 0, -15000], 4: [15000, 5000, -5000, -15000] };
 
-function placementUtility(engine, seat) {
+function rankOf(engine, scores, seat) {
+  const order = s => engine.startOrder ? engine.startOrder(s) : s;
+  return scores.filter((v, j) => v > scores[seat] || (v === scores[seat] && order(j) < order(seat))).length;
+}
+
+function placementUtility(engine, seat, weight = 1) {
   if (!engine.isAllLast()) return null;
   const scores = engine.players.map((pl) => pl.score);
   const n = scores.length;
   const uma = PLACEMENT_UMA[n] || PLACEMENT_UMA[4];
-  const rankOf = (arr) => arr.filter((v, j) => j !== seat && (v > arr[seat] || (v === arr[seat] && j < seat))).length;
-  const base = uma[rankOf(scores)];
+  const base = uma[rankOf(engine, scores, seat)];
   // Chip difference after we gain d points and the other loses d points.
   const umaDiff = (other, d) => {
     const a = scores.slice();
     a[seat] += d;
     a[other] -= d;
-    return uma[rankOf(a)] - base;
+    return (uma[rankOf(engine, a, seat)] - base) * weight;
   };
   return {
     gain(v) {
@@ -236,7 +239,7 @@ function placementUtility(engine, seat) {
 }
 
 function attachAdvanced(ctx) {
-  const util = placementUtility(ctx.engine, ctx.seat);
+  const util = placementUtility(ctx.engine, ctx.seat, ctx.style.placement);
   if (util) ctx.gainUtil = util.gain;
   const read = readThreats(ctx.engine, ctx.seat, ctx.remainOf, { lossUtil: util ? util.loss : null });
   ctx.read = read;

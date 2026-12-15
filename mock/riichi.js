@@ -13093,15 +13093,14 @@
     const danger = engine.dangerKinds(seat);
     const scores = engine.players.map((player) => player.score);
     const others = scores.filter((_, s) => s !== seat);
-    const sorted = scores.slice().sort((a, b) => b - a);
-    const placement = sorted.indexOf(p.score);
+    const placement = rankOf(engine, scores, seat);
     const allLast = engine.isAllLast();
     const dealer = seat === engine.dealerSeat;
     const threatLoss = threatLossOf(engine, seat, danger);
     const style = resolveStyle(engine, seat);
     let gainScale = 1;
     let lossScale = 1;
-    if (allLast && (level !== "basic" || style.placement > 1)) {
+    if (allLast && level !== "basic") {
       const k = style.placement;
       const lead = p.score - Math.max(...others);
       if (placement === 0 && lead > 0) {
@@ -13145,18 +13144,21 @@
     return ctx;
   }
   var PLACEMENT_UMA = { 3: [15e3, 0, -15e3], 4: [15e3, 5e3, -5e3, -15e3] };
-  function placementUtility(engine, seat) {
+  function rankOf(engine, scores, seat) {
+    const order = (s) => engine.startOrder ? engine.startOrder(s) : s;
+    return scores.filter((v, j) => v > scores[seat] || v === scores[seat] && order(j) < order(seat)).length;
+  }
+  function placementUtility(engine, seat, weight = 1) {
     if (!engine.isAllLast()) return null;
     const scores = engine.players.map((pl) => pl.score);
     const n = scores.length;
     const uma = PLACEMENT_UMA[n] || PLACEMENT_UMA[4];
-    const rankOf = (arr) => arr.filter((v, j) => j !== seat && (v > arr[seat] || v === arr[seat] && j < seat)).length;
-    const base2 = uma[rankOf(scores)];
+    const base2 = uma[rankOf(engine, scores, seat)];
     const umaDiff = (other, d) => {
       const a = scores.slice();
       a[seat] += d;
       a[other] -= d;
-      return uma[rankOf(a)] - base2;
+      return (uma[rankOf(engine, a, seat)] - base2) * weight;
     };
     return {
       gain(v) {
@@ -13171,7 +13173,7 @@
     };
   }
   function attachAdvanced(ctx) {
-    const util = placementUtility(ctx.engine, ctx.seat);
+    const util = placementUtility(ctx.engine, ctx.seat, ctx.style.placement);
     if (util) ctx.gainUtil = util.gain;
     const read = readThreats(ctx.engine, ctx.seat, ctx.remainOf, { lossUtil: util ? util.loss : null });
     ctx.read = read;
@@ -16220,9 +16222,9 @@
     buildStopUserInfos(scores, winner, detail, tenpai, isFinal, huDelta) {
       const out = [];
       const order = this.players.map((_, seat) => seat).sort((left, right) => scores[right] - scores[left] || this.startOrder(left) - this.startOrder(right));
-      const rankOf = [];
+      const rankOf2 = [];
       order.forEach((seat, index) => {
-        rankOf[seat] = index + 1;
+        rankOf2[seat] = index + 1;
       });
       const winnerSeats = new Set(Array.isArray(winner) ? winner : winner == null ? [] : [winner]);
       const uma = this.playersN === 3 ? [15, 0, -15] : [15, 5, -5, -15];
@@ -16234,7 +16236,7 @@
         const change = huDelta ? huDelta[s] || 0 : 0;
         const handStart = this.scores ? this.scores[s] : this.startScore;
         const netDelta = scores[s] - handStart;
-        const rank = rankOf[s];
+        const rank = rankOf2[s];
         const jing = isFinal ? (scores[s] - this.startScore) / 1e3 + uma[rank - 1] : 0;
         out.push({
           seat: s,

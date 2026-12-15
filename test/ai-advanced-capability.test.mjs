@@ -285,3 +285,19 @@ test('sanma: a ron honba is 200 in both the read and the hand outlook', () => {
     assert.equal(publicContext(e, 0, null, 'advanced').tableBonus, (n - 1) * 200);
   }
 });
+
+test('all last: tie break starts at the first dealer; only tiers with placement analysis apply Yumi', () => {
+  const players = [makePlayer(0, [], 25000), makePlayer(1, [], 25000), makePlayer(2, [], 30000), makePlayer(3, [], 20000)];
+  const e = makeEngine(players, { startDealer: 1 });
+  e.isAllLast = () => true;
+  assert.equal(placementUtility(e, 1).gain(100), 100, 'already ahead of seat 0 in a tie');
+  assert.equal(placementUtility(e, 1).loss(0, 100), 10100);
+  e.aiStyles[1] = { trait: 'placement' };
+  assert.equal(publicContext(e, 1, null, 'advanced').gainUtil(100), 100);
+  assert.equal(publicContext(e, 0, null, 'advanced').gainUtil(100), 10100);
+  e.aiStyles[0] = { trait: 'placement' };
+  assert.equal(publicContext(e, 0, null, 'advanced').gainUtil(100), 15100);
+  e.aiStyles[3] = { trait: 'placement' };
+  assert.equal(publicContext(e, 3, null, 'basic').gainScale, 1);
+  assert.equal(publicContext(e, 3, null, 'intermediate').gainScale, 1.375);
+});
