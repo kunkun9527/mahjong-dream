@@ -16,7 +16,8 @@ export async function loadProfile(directory) {
     if (error.code === 'ENOENT') return createDefaultProfile();
     if (!(error instanceof SyntaxError)) throw error;
     const backup = path.join(directory, `profile.corrupt-${Date.now()}.json`);
-    await fs.rename(file, backup).catch(() => {});
+    // Do not allow the startup migration to overwrite the only copy when backup fails.
+    await fs.rename(file, backup);
     console.warn(`[local] Save file corrupt, kept as ${backup} and created a new profile`);
     return createDefaultProfile();
   }
