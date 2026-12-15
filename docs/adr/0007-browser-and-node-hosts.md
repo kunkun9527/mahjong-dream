@@ -31,3 +31,5 @@
 ## 2026-12-15 实现补记
 
 静态版与 Node 共享动作解码、牌桌代次和重放门禁；Node 时钟侧带按连接失效，避免后台用旧时钟启动新决策。[证据与回归](../audits/gameplay-reliability-2026-12.md)。
+
+边界后续（2026-12）：[ADR 0012](0012-session-effects-boundaries.md) 增加 Table/Recovery 与 Session 分工，未修改本决策的两种宿主加载、真实保存与回执语义。

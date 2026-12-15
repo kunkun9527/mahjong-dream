@@ -27,3 +27,5 @@ Node 宿主（ADR 0007）：启动器、静态文件 + 回环 WebSocket 服务�
 ## 连接更替
 
 Node 的 `mjClock` 投影限当前 socket；`../clock-bridge.js` 收到新连接时忘掉旧样本，防止后台页用旧编号起表。存活、单租约与实际决策仍由服务端掌握。见 `../test/gameplay-storage.property.test.mjs`。
+
+断线时通过 Session 的牌桌清理入口，不直接改匹配代次和计时器。Node transport/lease、文件和牌谱原有持久化回执未变。

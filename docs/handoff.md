@@ -2,6 +2,8 @@
 
 > 面向下一位开发者或 AI agent。本文只记录接手工作所需的当前状态、约束和行动顺序；系统原理详见 [`technical-architecture.md`](technical-architecture.md)，功能完成度详见 [`repair-backlog.md`](repair-backlog.md)。
 >
+> 2026-12-15（后端边界拆分）：[ADR 0012](adr/0012-session-effects-boundaries.md) 与[架构报告本轮追加](audits/backend-architecture-2026-12.md#第二区段2026-12-15-边界拆分实施)。读牌局动作先看 DecisionWindow 与纯规则、读恢复和匹配先区分 Table/Recovery/Session，并从完整同种子对拍命令起手。
+>
 > 2026-12-15（后端架构）：[架构判断、种子对拍与属性盘点](audits/backend-architecture-2026-12.md)。保留单一权威和两宿主，先拆纯帧读取及存储字节编码，不重写回放、规则、时钟或档案事务。对已停 RiichiSession 的迟到请求不得重建。
 >
 > 2026-12-15（游玩可靠性）：[客户端实测与历史缺陷属性表](audits/gameplay-reliability-2026-12.md)。静态宿主实机看到 C/鸣 白色可碰、绿色自动跳过；旧截图没有丢牌时的手牌与开关序列，不认定唯一原因。20163 同页局面超时未确认后保留冻结，下一连接改走整手；不能把末帧已到当原生恢复完成。保留 30 秒确认窗及所有计时默认值。新增生成属性随 npm test，单独扩样见报告。

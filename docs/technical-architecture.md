@@ -970,3 +970,7 @@ local/server.mjs
 ### 后端边界复核（2026-12）
 
 兼容脚本的帧读取不分发消息；共享字节转换不依赖档案宿主。停桌会话晚到的上行不能重新建引擎或持久化。两宿主加载形式、计时与协议、档案牌谱格式不变。后续连接租约与窗口代次的迁移先做等价核对，详见[架构评估](audits/backend-architecture-2026-12.md)。
+
+### 真人决策和兼容层边界（2026-12）
+
+见 [ADR 0012](adr/0012-session-effects-boundaries.md)。规则只判定，DecisionWindow 写期待/单调钟/等待，裁判写牌局，RiichiSession 顺序产 live 帧和全明牌存档事件。Table、Recovery 与 Session 分别拥有桌、正在恢复的新旧进度、实际连接。保留原脚本加载、渲染确认、定时与持久副作用顺序。没有引入一个同时读写两端的通用 effect 队列。

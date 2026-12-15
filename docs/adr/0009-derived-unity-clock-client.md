@@ -43,3 +43,5 @@ AI 在已送达批次之后继续产生帧时，服务端发宿主侧带 `{mjSyn
 ## 2026-12-15 实现补记
 
 真实 Unity 可以消费快照却不报告 Reload 完成。30 秒无确认不解冻，下一连接改用本手历史并重新核对确认。此为服务端路径变更，不改 Unity 派生件、哈希、时限或桥的确认条件。[证据与回归](../audits/gameplay-reliability-2026-12.md)。
+
+边界后续（2026-12）：[ADR 0012](0012-session-effects-boundaries.md) 将权威真人钟状态移入 DecisionWindow，未调整 Unity 的原生 ready/reload 条件、页面时钟桥或默认值。

@@ -42,3 +42,5 @@
 `browser_entry.mjs` 区分历史与活动设置，坏动作、非二元开关不得生效；`engine.mjs` 在停桌后阻断决策续体，区分已收鸣牌与真正无窗口；`riichi_reload.mjs` 回放快照必须逐张核对本人实体。见 `../test/gameplay-{automation,engine,rules,wall,ai,protocol}.property.test.mjs` 及[映射表](../docs/audits/gameplay-reliability-2026-12.md)。
 
 storage-codec.mjs 是共享的字节与 Base64 转换，paipu.mjs 不再为此依赖 profile_host.mjs；档案宿主的原编码出口保留。关停的 RiichiSession 不可被晚到请求复活。
+
+decision-window.mjs 管真人期望、缓存、确认、等待与单调时钟；riichi_action_rules.mjs 纯动作规则；session-records.mjs 管检查点和全明牌采集。GameEngine 仍写牌/分数及编排有序效果。

@@ -146,3 +146,5 @@ npm run build   # 由 mockjs/ 重新生成 mock/riichi.js
 *粉丝自制的保存项目，与原开发商、发行商无关；原始 Unity 客户端文件保留不动，另用哈希固定的派生 WASM 同步倒计时（ADR 0009），并用派生资源包把英文结算档位改为 Mangan/Haneman/Baiman/Sanbaiman（ADR 0010）。*
 
 后端结构、同种子协议对拍和属性测试清点见[后端架构审查](docs/audits/backend-architecture-2026-12.md)。
+
+边界拆分、过渡与兼容约束见[ADR 0012](docs/adr/0012-session-effects-boundaries.md)。

@@ -34,3 +34,5 @@
 `server.js` 的 20018 先核对内层路由再交给会话。冷入桌等 20408 送达；同页局面失败重试受 `_retryWithoutSnapshot` 约束。证据见 `../test/gameplay-protocol.property.test.mjs` 与[实机对照](../docs/audits/gameplay-reliability-2026-12.md)。
 
 server.js 内层/外层帧解析为私有纯函数；先解析再分发。日志、RPC 回复、连接/牌桌/恢复门禁仍由调用者管理。
+
+本轮 Table、Recovery 为同一 IIFE 内的所有者；RPC 处理器只解码、委托和构造已有响应。仍由实际投递取 f27，原生 ready 不是 transport 的连接成功。
