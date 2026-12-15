@@ -20545,9 +20545,9 @@
       list = [...byId.values()].sort((a, b) => b.id - a.id);
       lastId = list.reduce((max, entry) => Math.max(max, entry.id), 0);
     }
-    function trim(afterSave = true) {
+    const cleanup = /* @__PURE__ */ new Set();
+    function trim(afterSave = true, dropped = []) {
       let kept = 0;
-      const dropped = [];
       list = list.filter((entry) => {
         if (entry.collected || ++kept <= limit) return true;
         dropped.push(entry.id);
@@ -20560,8 +20560,11 @@
           if (!list.some((entry) => entry.id === id)) persist(() => remove(id), `remove ${id}`);
         }
       };
-      if (typeof afterSave?.then === "function") void afterSave.then(removeDropped);
-      else removeDropped(afterSave);
+      if (typeof afterSave?.then === "function") {
+        const job = afterSave.then(removeDropped);
+        cleanup.add(job);
+        void job.finally(() => cleanup.delete(job));
+      } else removeDropped(afterSave);
     }
     setAll(entries);
     return {
@@ -20606,14 +20609,18 @@
         return list.map((entry) => ({ ...entry, record: bytesToBase64(entry.record) }));
       },
       validateReplacement,
+      drainCleanup() {
+        return Promise.all(cleanup);
+      },
       /** Replace every record (validated import, new account, and internal use); persistence is updated to match. */
       replaceAll(next) {
         const before = list;
         setAll(next);
         const keep = new Set(list.map((entry) => entry.id));
-        for (const entry of before) if (!keep.has(entry.id)) persist(() => remove(entry.id), `remove ${entry.id}`);
-        for (const entry of list) persist(() => save(entry), `save ${entry.id}`);
-        trim();
+        const retired = before.filter((entry) => !keep.has(entry.id)).map((entry) => entry.id);
+        const writes = list.map((entry) => persist(() => save(entry), `save ${entry.id}`));
+        const saved = writes.some((result) => typeof result?.then === "function") ? Promise.all(writes).then((results) => results.every(Boolean)) : writes.every(Boolean);
+        trim(saved, retired);
       }
     };
   }

@@ -470,6 +470,7 @@ async function shutdown() {
   const finalSave = saveNow();
   session.destroy();
   await finalSave.catch((error) => console.error('[local] Save failed:', error));
+  await paipu.drainCleanup();
   let tail;
   do {
     tail = paipuChain;

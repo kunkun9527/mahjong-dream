@@ -245,7 +245,7 @@ for (const action of ['reset', 'import']) {
     failSave = false;
     await host.handle(request);
     assert.deepEqual(paipu.list({}).map((row) => row.id), action === 'import' ? [2] : []);
-    assert.deepEqual(jobs, action === 'import' ? [['remove', 1], ['save', 2]] : [['remove', 1]]);
+    assert.deepEqual(jobs, action === 'import' ? [['save', 2], ['remove', 1]] : [['remove', 1]]);
   });
 }
 
@@ -343,4 +343,23 @@ test('explicit saved record lists are validated completely before replacing any 
   await host.handle({ action: 'import', profile: profileWith([]) });
   assert.equal(profile.nickname, 'Imported account');
   assert.deepEqual(jobs, [['profile'], ['remove', 1]], 'an explicit valid empty list still clears the old records');
+});
+
+test('import keeps old durable rows until every replacement save succeeds, including shutdown cleanup', async () => {
+  for (const success of [false, true]) {
+    const pending = Promise.withResolvers();
+    const removed = [];
+    const store = createPaipuStore({
+      entries: [entry(1)],
+      save: row => row.id === 2 ? pending.promise : Promise.resolve(),
+      remove: id => removed.push(id),
+    });
+    store.replaceAll([entry(2), entry(3)]);
+    await new Promise(setImmediate);
+    assert.deepEqual(removed, [], 'no deletion while any replacement is pending');
+    if (success) pending.resolve();
+    else pending.reject(new Error('fixture write failed'));
+    await store.drainCleanup();
+    assert.deepEqual(removed, success ? [1] : []);
+  }
 });
