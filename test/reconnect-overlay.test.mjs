@@ -23,7 +23,7 @@ function load(clock, mode = 'node', backendReady = true) {
     addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
     removeEventListener() {}
     send() {}
-    close() { this.closed = true; }
+    close(...args) { this.closed = true; this.closeArgs = args; return 'close-result'; }
     emit(type, ev = { type }) {
       let stopped = false;
       ev.stopImmediatePropagation = () => { stopped = true; };
@@ -196,4 +196,20 @@ test('events from a superseded socket cannot leave a reconnect banner over the n
   assert.equal(app.banner(), null);
   next.emit('close', { code: 1006 });
   assert.equal(app.banner().visible, true);
+});
+
+test('recovery logs distinguish a local close request from a close with no local request', () => {
+  const app = load(undefined, 'browser');
+  app.socket.emit('open');
+  assert.equal(app.socket.close(1000, 'do not include arbitrary reasons in close-request provenance'), 'close-result');
+  assert.deepEqual(app.socket.closeArgs, [1000, 'do not include arbitrary reasons in close-request provenance']);
+  app.socket.emit('close', { code: 1006 });
+  const next = new app.win.WebSocket('ws://riichi_proxy/game');
+  next.emit('open');
+  next.emit('close', { code: 1006 });
+  const req = app.logs.find(line => line.includes('game close requested'));
+  assert.match(req, /"connection":1,.*"code":1000/);
+  assert.doesNotMatch(req, /arbitrary reasons|riichi_proxy/);
+  assert.match(app.logs.find(line => line.includes('"connection":1,"closeCalled":true')), /WS closed/);
+  assert.match(app.logs.find(line => line.includes('"connection":2,"closeCalled":false')), /WS closed/);
 });

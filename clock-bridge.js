@@ -32,7 +32,10 @@
     socket.send(JSON.stringify({ mjClockReady: clock.id }));
   }
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) return startInBackground();
+    if (document.hidden) {
+      logRecoveryGates(recovery);
+      return startInBackground();
+    }
     // Unity may already be idle: no further packet will wake the foreground paint gate.
     confirmWhenPainted();
     startWhenPainted();
@@ -56,8 +59,23 @@
       (state.tail || !current() || playable?.id === current().id) &&
       (!state.reload || state.reloadDone);
   }
+  function logRecoveryGates(state) {
+    if (!state?.end || state.sent || (state.observations || 0) >= 16) return;
+    // Log transitions of the real recovery prerequisites, bounded per batch.
+    var clock = current();
+    var flags = { counter: state.counter, consumed: state.consumed.has(state.counter),
+      hidden: !!document.hidden, idle: idle, reload: state.reload, reloadDone: state.reloadDone,
+      reloadPending: !!reloadPending, tail: !!state.tail,
+      clockId: clock?.id ?? null, hudReady: !!clock && playable?.id === clock.id };
+    var key = JSON.stringify(flags);
+    if (state.diagnostic === key) return;
+    state.diagnostic = key;
+    state.observations = (state.observations || 0) + 1;
+    console.log('[clock-bridge] recovery gates id=' + state.id + ' ' + key);
+  }
   function confirmWhenPainted() {
     var state = recovery;
+    logRecoveryGates(state);
     if (!state || state.scheduled || state.sent || !canConfirm(state)) return;
     state.scheduled = true;
     var version = revision;

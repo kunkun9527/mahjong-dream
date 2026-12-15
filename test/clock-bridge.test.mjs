@@ -11,11 +11,11 @@ const sourceHash = '730effb3ff74fb93975c29e48249f29c43d32b9c65d55805a03f765de260
 const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
 function page(mode = 'node') {
   let now = 0, engineState = null, imports;
-  const listeners = new Map(), paints = [];
+  const listeners = new Map(), paints = [], logs = [];
   const manifest = { v: 3, sourceHash, wasmHash: hash(bytes), codeFile: 'mj-h5.clock-' + hash(bytes).slice(0, 16) + '.wasm.unityweb' };
   const instantiate = async (_bytes, received) => { imports = received; return { instance: { exports: {} }, module: {} }; };
   const context = vm.createContext({
-    console: { log() {}, error() {} }, performance: { now: () => now }, crypto: webcrypto,
+    console: { log(line) { logs.push(line); }, error() {} }, performance: { now: () => now }, crypto: webcrypto,
     requestAnimationFrame: (callback) => paints.push(callback),
     WebAssembly: { instantiate }, Uint8Array, Number,
     __mjHostMode: mode, __mjHost: { humanClock: () => engineState },
@@ -24,7 +24,7 @@ function page(mode = 'node') {
   });
   context.window = context;
   vm.runInContext(source, context, { filename: 'clock-bridge.js' });
-  return { bridge: context.__mjClock, context, manifest,
+  return { bridge: context.__mjClock, context, manifest, logs,
     advance: (ms) => { now += ms; }, engine: (state) => { engineState = state; },
     paint() { const callbacks = paints.splice(0); for (const callback of callbacks) callback(); },
     async load(binary = bytes) {
@@ -40,6 +40,27 @@ function page(mode = 'node') {
   };
 }
 const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test('an unacknowledged snapshot reports changing consume/idle/reload blockers without inventing an ACK', async () => {
+  const app = page(), { imports } = await app.load();
+  const sent = [], ws = { readyState: 1, send: (value) => sent.push(JSON.parse(value)) };
+  app.bridge.connect(ws);
+  app.bridge.synchronize({ phase: 'start', id: 'audit-batch', reload: true }, ws);
+  app.bridge.synchronize({ phase: 'end', id: 'audit-batch', counter: 72 }, ws);
+  imports.mj.sync(1, 72);
+  imports.mj.sync(2, 1);
+  app.bridge.synchronize({ phase: 'tail', id: 'audit-batch', counter: 72 }, ws);
+  for (let i = 0; i < 20; i++) imports.mj.sync(2, 1);
+  app.paint();
+  app.paint();
+  assert.deepEqual(sent, []);
+  const prefix = '[clock-bridge] recovery gates id=audit-batch ';
+  const flags = app.logs.filter(line => line.startsWith(prefix)).map(line => JSON.parse(line.slice(prefix.length)));
+  assert.deepEqual(flags.map(f => [f.counter, f.consumed, f.idle, f.reloadDone, f.tail]), [
+    [72, false, false, false, false], [72, true, false, false, false],
+    [72, true, true, false, false], [72, true, true, false, true],
+  ]);
+});
 
 test('Node millisecond projection keeps counting in the background; only a real disconnect or sync freezes it', () => {
   const { bridge, advance, hide } = page();

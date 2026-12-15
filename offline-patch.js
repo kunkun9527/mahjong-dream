@@ -161,6 +161,13 @@
   var clientInstance = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   var NativeWS = window.WebSocket;
   var gameSocket = null;
+  var gameSocketSerial = 0;
+  // Retain only code locations, never arbitrary close reasons, URLs or payloads.
+  function closeSites() {
+    return String(new Error().stack || '').split('\n').slice(3, 11).flatMap(function (line) {
+      return line.match(/wasm-function\[\d+\](?::0x[0-9a-f]+)?|(?:offline-patch\.js|server\.js|clock-bridge\.js|mj-h5\.framework\.js(?:\.unityweb)?):\d+:\d+/gi) || [];
+    });
+  }
   function PatchedWS(url, protocols) {
     var isGame = /riichiproxy|mahjongproxy|riichi_proxy/i.test(String(url));
     var target = isGame ? LOCAL_WS : url;
@@ -169,6 +176,22 @@
     if (isGame && window.__mjHostMode !== 'node' && !InPage) throw new Error('Offline in-page backend is not ready');
     var Socket = InPage || NativeWS;
     var ws = protocols === undefined ? new Socket(target) : new Socket(target, protocols);
+    var serial = isGame ? ++gameSocketSerial : null;
+    var closeCalled = false;
+    if (isGame) {
+      var close = ws.close.bind(ws);
+      ws.close = function (code, reason) {
+        if (ws.readyState <= 1) {
+          closeCalled = true;
+          console.log('[offline] game close requested ' + JSON.stringify({
+            connection: serial, current: ws === gameSocket, readyState: ws.readyState,
+            code: Number.isInteger(code) ? code : null, unityBye: reason === 'Bye!',
+            hidden: !!document.hidden, sites: closeSites(),
+          }));
+        }
+        return close.apply(null, arguments);
+      };
+    }
     ws.binaryType = 'arraybuffer';
     var _send = ws.send.bind(ws);
     ws.send = function (d) {
@@ -197,12 +220,13 @@
     });
     ws.addEventListener('open', function () {
       if (isGame) ws.send(JSON.stringify({ mjClientId: clientInstance }));
-      if (isGame) console.log('[offline] game WS connected', InPage ? 'in-page backend' : LOCAL_WS.split('?')[0]);
+      if (isGame) console.log('[offline] game WS connected', InPage ? 'in-page backend' : LOCAL_WS.split('?')[0], 'connection=' + serial);
     });
     ws.addEventListener('error', function (e) { console.warn('[offline] WS error', e.message || 'transport-error'); });
     ws.addEventListener('close', function (e) {
       if (window.__mjClock) window.__mjClock.disconnect(ws);
-      console.log('[offline] WS closed', JSON.stringify({ code: e.code, reason: e.reason, wasClean: e.wasClean, sent: stats.sent, recv: stats.recv }));
+      console.log('[offline] WS closed', JSON.stringify({ code: e.code, reason: e.reason, wasClean: e.wasClean,
+        connection: serial, closeCalled: closeCalled, sent: stats.sent, recv: stats.recv }));
     });
     if (isGame) {
       gameSocket = ws;
