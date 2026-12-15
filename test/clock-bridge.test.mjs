@@ -35,6 +35,7 @@ function page(mode = 'node') {
       return { ...result, imports, config };
     },
     hide() { context.document.hidden = true; listeners.get('visibilitychange')?.(); },
+    show() { context.document.hidden = false; listeners.get('visibilitychange')?.(); },
     instantiate,
   };
 }
@@ -352,5 +353,26 @@ for (const mode of ['browser', 'node']) {
     assert.deepEqual(sent.at(-1), { mjSyncAck: { id: 'new', counter: 169 } });
     mark('complete', 'new'); paint();
     assert.deepEqual(sent.at(-1), { mjClockReady: 15 });
+  });
+}
+
+for (const mode of ['browser', 'node']) {
+  test(mode + ': a hidden completed recovery resumes after foreground paints without a new native callback', async () => {
+    const app = page(mode), sent = [];
+    const { imports } = await app.load();
+    const ws = { readyState: 1, send: value => sent.push(JSON.parse(value)) };
+    app.bridge.connect(ws);
+    app.hide();
+    app.bridge.synchronize({ phase: 'start', id: 'hidden' }, ws);
+    imports.mj.sync(1, 9);
+    imports.mj.sync(2, 1);
+    app.bridge.synchronize({ phase: 'end', id: 'hidden', counter: 9 }, ws);
+    app.paint(); app.paint();
+    assert.deepEqual(sent, []);
+    app.show(); app.paint();
+    assert.deepEqual(sent, []);
+    app.paint();
+    app.show(); app.paint(); app.paint();
+    assert.deepEqual(sent, [{ mjSyncAck: { id: 'hidden', counter: 9 } }]);
   });
 }

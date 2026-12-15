@@ -29,7 +29,12 @@
     playable.sent = true;
     socket.send(JSON.stringify({ mjClockReady: clock.id }));
   }
-  document.addEventListener('visibilitychange', startInBackground);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return startInBackground();
+    // Unity may already be idle: no further packet will wake the foreground paint gate.
+    confirmWhenPainted();
+    startWhenPainted();
+  });
   function startWhenPainted() {
     var state = playable;
     if (!state || state.scheduled || state.sent || !canStart(state)) return;
