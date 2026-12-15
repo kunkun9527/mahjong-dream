@@ -229,8 +229,8 @@
       // Match callbacks and every client message batch their writes; save-editor writes are immediate and may throw.
       function persist(urgent) {
         if (urgent) return write(true);
-        if (saveError) return;
-        clearTimeout(timer);
+        // Batch from the first pending change so sustained traffic cannot starve checkpoints.
+        if (saveError || timer !== null) return;
         timer = setTimeout(function () {
           try { write(); } catch (e) { console.error('[web-host] Save failed', e); }
         }, 300);

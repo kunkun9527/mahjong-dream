@@ -271,3 +271,19 @@ test('exported browser diagnostics expand host placeholders without serializing 
   assert.match(text, /plain %s/);
   assert.doesNotMatch(text, /private/);
 });
+
+test('continuous client traffic does not postpone the browser match checkpoint indefinitely', async (t) => {
+  const storage = new Map([[PROFILE_KEY, JSON.stringify({ activeMatch: { decisions: 0 } })]]);
+  const app = page(t, storage, 'browser');
+  await app.context.__mjHost.ready;
+  let decisions = 0;
+  app.host.snapshot = () => ({ activeMatch: { decisions } });
+  const send = () => app.context.__mj.server.FakeWebSocket.prototype.send();
+  for (let i = 0; i < 50; i++) {
+    if (i % 5 === 0) decisions++; // A new checkpoint followed by ordinary nonmutating requests.
+    send();
+    t.mock.timers.tick(100);
+  }
+  // Do not trigger pagehide or allow an idle window: a killed page loses pending timers.
+  assert.equal(JSON.parse(storage.get(PROFILE_KEY)).activeMatch.decisions, decisions);
+});

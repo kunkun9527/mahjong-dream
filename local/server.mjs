@@ -66,14 +66,15 @@ let saveChain = Promise.resolve();
 /** Write the current profile now; queued after earlier writes so the newest snapshot lands last. */
 function saveNow() {
   clearTimeout(saveTimer);
+  saveTimer = null;
   const current = profileHost.snapshot();
   const write = saveChain.then(() => saveProfile(userdataDirectory, current));
   saveChain = write.catch(() => {});
   return write;
 }
 function persistSoon() {
-  if (closing) return;
-  clearTimeout(saveTimer);
+  // Keep the first pending deadline; snapshot the latest state when it fires.
+  if (closing || saveTimer !== null) return;
   saveTimer = setTimeout(() => {
     saveNow().catch((error) => console.error('[local] Save failed:', error));
   }, 50);
