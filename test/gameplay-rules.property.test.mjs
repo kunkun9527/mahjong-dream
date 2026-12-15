@@ -304,3 +304,61 @@ test('property: nagashi settles every eligible seat as mangan tsumo without note
       assert.deepEqual(engine.scores, expected);
     } });
 });
+
+test('property: furiten alone cannot disable riichi, but wall depth, open hand and balance can', async () => {
+  await property({ seed: 0x71a0d, samples: 84,
+    generate: r => ({ n: count(r), odd: integer(r, 7), delta: integer(r, 3) - 1, credit: integer(r, 3) - 1 }),
+    shrink: s => s.odd ? [{ ...s, odd: 0 }] : [],
+    check({ n, odd, delta, credit }) {
+      const { engine } = engineFixture({ players: n });
+      const p = engine.players[0];
+      p.hand = [...tiles('123p456s789s888p'), 411 + 10 * odd, 411 + 10 * ((odd + 1) % 7)];
+      p.discardKinds.add(41 + odd);
+      p.tempFuriten = true;
+      engine.remain = n + delta;
+      p.score = 1000 + credit;
+      assert.equal(engine.canRiichi(p), credit >= 0 && delta >= 0);
+      p.menzen = false;
+      assert.equal(engine.canRiichi(p), false);
+    } });
+});
+
+test('property: riichi ankan must be the fresh draw and preserve the waits advertised before it', async () => {
+  await property({ seed: 0x71a0e, samples: 64,
+    generate: r => ({ n: count(r), suit: r() < .5 ? 's' : 'p', copy: 1 + integer(r, 4), honor: 1 + integer(r, 7) }),
+    shrink: s => s.copy > 1 ? [{ ...s, copy: 1 }] : [],
+    check({ n, suit, copy, honor }) {
+      const { engine } = engineFixture({ players: n });
+      const p = engine.players[0];
+      p.riichi = true;
+      const mismatched = tiles('1112345678999' + suit);
+      const kind = suit === 's' ? 31 : 21;
+      const replaceTriplet = (ids, k) => ids.filter(id => Math.floor(id / 10) !== k)
+        .concat([1, 2, 3, 4].filter(i => i !== copy).map(i => k * 10 + i));
+      for (const [base, k, allowed] of [[mismatched, kind, false], [tiles('123p456p789s2s'), 40 + honor, true]]) {
+        p.hand = replaceTriplet(base, k);
+        assert.equal(engine.riichiFutureAnkanKinds(p).includes(k * 10), allowed);
+        p.drawnTile = k * 10 + copy;
+        p.hand.push(p.drawnTile);
+        assert.equal(engine.concealedQuadTiles(p).length, Number(allowed));
+        p.drawnTile = p.hand[0];
+        assert.deepEqual(engine.concealedQuadTiles(p), []);
+      }
+    } });
+});
+
+test('property: abort declaration counts distinct terminal and honor kinds and needs an uninterrupted first cycle', async () => {
+  await property({ seed: 0x71a0f, samples: 72,
+    generate: r => ({ n: count(r), shift: integer(r, 13), kinds: 7 + integer(r, 7) }),
+    shrink: s => s.shift ? [{ ...s, shift: 0 }] : [],
+    check({ n, shift, kinds }) {
+      const { engine } = engineFixture({ players: n });
+      const p = engine.players[0];
+      const ring = [11, 19, 21, 29, 31, 39, 41, 42, 43, 44, 45, 46, 47];
+      p.hand = Array.from({ length: 14 }, (_, i) => ring[(shift + i % kinds) % 13] * 10 + 1 + Math.floor(i / kinds));
+      engine.firstGoAround = true;
+      assert.equal(engine.canJiuZhongJiuPai(p), kinds >= 9);
+      engine.firstGoAround = false;
+      assert.equal(engine.canJiuZhongJiuPai(p), false);
+    } });
+});

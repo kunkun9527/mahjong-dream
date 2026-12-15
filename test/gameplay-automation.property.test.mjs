@@ -4,6 +4,7 @@ import { RiichiSession, encodeMsg, decodeMsg, MSG_NAME } from '../mockjs/browser
 import { RiichiMsg as M, PlayAction as A, Result as R } from '../mockjs/proto_enum.mjs';
 import { engineFixture, mockDecisionTimers, tiles } from './helpers/riichi-fixtures.mjs';
 import { property } from './helpers/gameplay-property.mjs';
+import { assertRejectedUnchanged } from './helpers/invariants.mjs';
 
 function controls(players) {
   const events = [], saves = [];
@@ -148,4 +149,52 @@ test('property: draw and claim share the bank but not deadlines, ready markers o
       } finally { engine.cancelPending(); }
     },
   });
+});
+
+test('property: the 64 authorization masks belong only to this client and auto-win precedes no-call', async () => {
+  await property({ seed: 0x51bffc, samples: 64,
+    generate: (r, i) => ({ mask: i % 64, n: r() < .5 ? 3 : 4, seat: r() < .5 ? 1 : 2 }),
+    shrink: s => s.seat === 2 ? [{ ...s, seat: 1 }] : [],
+    check({ mask, n, seat }) {
+      const { session, engine, set, saves } = controls(n);
+      const flags = Object.fromEntries(Array.from({ length: 6 }, (_, k) => [k, (mask >> k) & 1]));
+      set(flags);
+      assert.deepEqual(saves, [flags]);
+      engine.expectClaim(0, seat, 453, [A.Peng, A.Hu, A.Guo]);
+      assert.equal(engine.automaticHumanAction('claim')?.action,
+        flags[1] ? A.Hu : flags[2] ? A.Guo : undefined);
+      engine.expectClaim(0, seat, 453, [A.Peng, A.Guo]);
+      assert.equal(engine.automaticHumanAction('claim')?.action, flags[2] ? A.Guo : undefined);
+      session.resetClientSettings();
+      assert.equal(engine.automaticHumanAction('claim'), null);
+      assert.deepEqual(session.clientInternalState, {});
+      assert.deepEqual(session.opts.internalState, flags);
+      assert.equal(saves.length, 1);
+      for (let key = 1; key <= 5; key++) assert.equal(engine.internalState[key], false);
+    } });
+});
+
+test('property: invalid physical draw and claim inputs leave the same window available for a legal submission', async () => {
+  await property({ seed: 0x51bffd, samples: 100,
+    generate: r => ({ n: r() < .5 ? 3 : 4, face: 1 + Math.floor(r() * 7), claim: r() < .5, offset: Math.floor(r() * 4) }),
+    shrink: s => s.offset ? [{ ...s, offset: 0 }] : [],
+    check({ n, face, claim, offset }) {
+      const { engine } = engineFixture({ players: n });
+      const [a, b, c, d] = Array.from({ length: 4 }, (_, i) => 400 + face * 10 + 1 + (offset + i) % 4);
+      const p = engine.players[0];
+      p.hand = [...tiles('123p456p789s23s'), a, b];
+      if (claim) {
+        engine.players[1].discards = [c];
+        engine.expectClaim(0, 1, c, [A.Peng, A.Guo]);
+        assertRejectedUnchanged(engine, 'submitClaim', { action: A.Peng, otherCards: [a, a] }, R.Fail_InvalidOtherCards);
+        assertRejectedUnchanged(engine, 'submitClaim', { action: A.Peng, otherCards: [a, d] }, R.Fail_InvalidOtherCards);
+        assert.equal(engine.submitClaim({ action: A.Peng, otherCards: [a, b] }), R.Succ);
+      } else {
+        p.hand.push(c);
+        p.drawnTile = c;
+        engine.expectDraw(0, true, [A.Normal]);
+        assertRejectedUnchanged(engine, 'submitDraw', { action: A.Normal, card: d }, R.Fail_CardNotInHand);
+        assert.equal(engine.submitDraw({ action: A.Normal, card: c }), R.Succ);
+      }
+    } });
 });
