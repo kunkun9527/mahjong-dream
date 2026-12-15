@@ -48,7 +48,12 @@ for (const players of [3, 4]) {
   for (const [kind, label] of [['ankan', 'closed kan'], ['kakan', 'added kan'], ['minkan', 'open kan']]) {
     test(`${players}-player fourth ${label}: still draws from the rinshan; if no one rons the discard, the four-kan abort applies and omote/ura dora flip on time`, async () => {
       const { engine, frames, p, declare } = fourthKan(players, kind);
+      const logs = [];
+      engine.log = (message) => logs.push(message);
       await declare();
+      if (kind !== 'minkan') {
+        assert.match(logs.find((message) => message.startsWith('[kan]')), /kan count 4$/);
+      }
       assert.equal(engine.handEnded, false);
       assert.equal(p.drawnTile, 472);
       assert.equal(p.rinshan, true);

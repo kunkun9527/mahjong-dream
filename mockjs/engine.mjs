@@ -1335,7 +1335,7 @@ var GameEngine = class {
     this.kanCount++;
     for (const player of this.players) player.ippatsu = false;
     this.firstGoAround = false;
-    this.note("kan", `P${seat} ${kind === "ankan" ? "closed kan" : "added kan"} ${this.cardName(card)} kan count ${this.kanCount + 1}`);
+    this.note("kan", `P${seat} ${kind === "ankan" ? "closed kan" : "added kan"} ${this.cardName(card)} kan count ${this.kanCount}`);
     if (kind === "ankan") this.revealKanDora();
     else this._deferredKanDora++;
     if (!await this.drawReplacement(seat)) return;
