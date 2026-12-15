@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import test from 'node:test';
+import vm from 'node:vm';
+import { property } from './helpers/gameplay-property.mjs';
+
+const bridgeSource = await fs.readFile(new URL('../clock-bridge.js', import.meta.url), 'utf8');
+function clockPage() {
+  let now = 0;
+  let visibility;
+  const context = vm.createContext({
+    __mjHostMode: 'node',
+    performance: { now: () => now },
+    document: { hidden: false, addEventListener(_name, callback) { visibility = callback; } },
+    console: { log() {} },
+  });
+  context.window = context;
+  vm.runInContext(bridgeSource, context);
+  return {
+    clock: context.__mjClock,
+    advance(ms) { now += ms; },
+    background() { context.document.hidden = true; visibility(); },
+  };
+}
+
+test('clock state from a prior Node socket cannot send a ready message on its replacement', async () => {
+  await property({
+    seed: 0xc10c2026,
+    samples: 100,
+    generate: (r) => ({ id: 1 + Math.floor(r() * 1000), baseMs: Math.floor(r() * 8001), extraMs: Math.floor(r() * 20001),
+      elapsed: Math.floor(r() * 40000), closedFirst: r() < 0.5, running: r() < 0.5 }),
+    check: ({ id, baseMs, extraMs, elapsed, closedFirst, running }) => {
+      const page = clockPage();
+      const sent = [];
+      const first = { readyState: 1, send() {} };
+      const next = { readyState: 1, send: (message) => sent.push(JSON.parse(message)) };
+      page.clock.connect(first);
+      page.clock.accept({ id, baseMs, extraMs, running });
+      page.advance(elapsed);
+      if (closedFirst) page.clock.disconnect(first);
+      page.clock.connect(next);
+      page.clock.disconnect(first); // A stale close must not detach the replacement.
+      page.background();
+      assert.deepEqual(sent, []);
+      page.clock.accept({ id, baseMs, extraMs, running: false });
+      assert.deepEqual(sent, [{ mjClockReady: id }]);
+      page.background();
+      assert.deepEqual(sent, [{ mjClockReady: id }]);
+    },
+  });
+});
+
+test('projected time consumes base then reserve and never charges frozen time', async () => {
+  await property({
+    seed: 0xc10cab1e, samples: 100,
+    generate: (r) => ({
+      baseMs: Math.floor(r() * 8001), extraMs: Math.floor(r() * 20001),
+      elapsed: Math.floor(r() * 40001), paused: Math.floor(r() * 120001),
+    }),
+    check: ({ baseMs, extraMs, elapsed, paused }) => {
+      const page = clockPage();
+      page.clock.accept({ id: 1, baseMs, extraMs, running: true });
+      page.advance(elapsed);
+      const base = Math.max(0, baseMs - elapsed);
+      const extra = Math.max(0, extraMs - Math.max(0, elapsed - baseMs));
+      assert.equal(page.clock.current().baseMs, base);
+      assert.equal(page.clock.current().extraMs, extra);
+      page.clock.freeze();
+      page.advance(paused);
+      assert.equal(page.clock.current().baseMs, base);
+      assert.equal(page.clock.current().extraMs, extra);
+      assert.equal(page.clock.current().running, false);
+    },
+  });
+});

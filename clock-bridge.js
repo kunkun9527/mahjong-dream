@@ -8,6 +8,8 @@
 
   function connect(ws) {
     socket = ws; recovery = null; playable = null; reloadScope = 0; reloadMachine = 0; reloadPending = 0; idle = false; revision++;
+    // A Node clock belongs to the connection that delivered it, never its successor.
+    if (window.__mjHostMode === 'node') sample = null;
   }
   function disconnect(ws) {
     if (socket !== ws) return;
