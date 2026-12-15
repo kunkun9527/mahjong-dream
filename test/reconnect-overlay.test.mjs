@@ -186,3 +186,14 @@ test('the browser host never falls back to a native game socket and reports the 
     assert.match(app.logs.join('\n'), mode === 'browser' ? /in-page/ : /127\.0\.0\.1:8765\/ws/);
   }
 });
+
+test('events from a superseded socket cannot leave a reconnect banner over the new table', () => {
+  const app = load();
+  app.socket.emit('open');
+  const next = new app.win.WebSocket('ws://riichi_proxy/game');
+  next.emit('open');
+  app.socket.emit('close', { code: 1006 });
+  assert.equal(app.banner(), null);
+  next.emit('close', { code: 1006 });
+  assert.equal(app.banner().visible, true);
+});

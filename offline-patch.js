@@ -126,7 +126,7 @@
   function watchGameSocket(ws) {
     var opened = false;
     ws.addEventListener('open', function () {
-      if (opened) return;
+      if (ws !== gameSocket || opened) return;
       opened = true;
       if (rc.stage !== 'down') return;
       rc.stage = 'sync'; rc.openedAt = Date.now(); rc.lastMsg = 0; rc.burst = 0;
@@ -134,7 +134,7 @@
       rcLater(4000);   // no replay frames at all (the hand already ended): hide once the handshake has surely passed
     });
     ws.addEventListener('close', function () {
-      if (!opened) return;
+      if (ws !== gameSocket || !opened) return;
       opened = false;
       rc.stage = 'down';
       rcShow('Connection lost, reconnecting…');
@@ -145,7 +145,7 @@
       }, 20000);
     });
     ws.addEventListener('message', function () {
-      if (rc.stage !== 'sync') return;
+      if (ws !== gameSocket || rc.stage !== 'sync') return;
       if (window.__mjClock && window.__mjClock.status().recovery) return;
       var now = Date.now();
       if (now - rc.openedAt > 12000) { rcHide(); return; }
