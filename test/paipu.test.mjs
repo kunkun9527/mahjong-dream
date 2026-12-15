@@ -269,3 +269,39 @@ test('a late failed reset does not roll back a later editor request or remove re
   assert.deepEqual(paipu.list({}).map((row) => row.id), [1]);
   assert.deepEqual(jobs, []);
 });
+
+test('a failed new record write does not delete the older durable record it would replace', async () => {
+  const { promise, reject } = Promise.withResolvers();
+  const removed = [];
+  const store = createPaipuStore({
+    limit: 1, entries: [entry(1)],
+    save: (row) => row.id === 2 ? promise : undefined,
+    remove: (id) => removed.push(id),
+  });
+  store.add({ now: 2, record: new Uint8Array([2]), summary: { users } });
+  assert.deepEqual(removed, [], 'no durable deletion before the replacement save succeeds');
+  reject(new Error('fixture disk full'));
+  await new Promise(setImmediate);
+  assert.deepEqual(removed, [], 'failed replacement must keep the older durable data');
+
+  store.add({ now: 3, record: new Uint8Array([3]), summary: { users } });
+  assert.deepEqual(removed, [2], 'a successful synchronous save still trims immediately');
+});
+
+test('a successful deferred replacement only deletes after its save, never deleting a reintroduced row', async () => {
+  for (const reintroduced of [false, true]) {
+    const { promise, resolve } = Promise.withResolvers();
+    const removed = [];
+    const store = createPaipuStore({
+      limit: 1, entries: [entry(1)],
+      save: () => promise,
+      remove: (id) => removed.push(id),
+    });
+    store.add({ now: 2, record: new Uint8Array([2]), summary: { users } });
+    assert.deepEqual(removed, []);
+    if (reintroduced) store.replaceAll([entry(1)]);
+    resolve();
+    await new Promise(setImmediate);
+    assert.ok(reintroduced ? !removed.includes(1) : removed.includes(1));
+  }
+});

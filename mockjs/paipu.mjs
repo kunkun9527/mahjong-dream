@@ -48,11 +48,15 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
   let lastId = 0;
 
   const persist = (task, what) => {
+    const failed = (error) => {
+      log(`[paipu] ${what} failed: ${error?.message || error}`);
+      return false;
+    };
     try {
       const result = task();
-      if (result && typeof result.catch === 'function') result.catch((error) => log(`[paipu] ${what} failed: ${error?.message || error}`));
+      return result && typeof result.then === 'function' ? Promise.resolve(result).then(() => true, failed) : true;
     } catch (error) {
-      log(`[paipu] ${what} failed: ${error?.message || error}`);
+      return failed(error);
     }
   };
 
@@ -67,7 +71,7 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
   }
 
   /** Drop the oldest uncollected records beyond the limit. */
-  function trim() {
+  function trim(afterSave = true) {
     let kept = 0;
     const dropped = [];
     list = list.filter((entry) => {
@@ -75,7 +79,16 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
       dropped.push(entry.id);
       return false;
     });
-    for (const id of dropped) persist(() => remove(id), `remove ${id}`);
+    if (!dropped.length) return;
+    const removeDropped = (saved) => {
+      if (!saved) return; // Keep older durable records if the replacement did not make it to storage.
+      for (const id of dropped) {
+        // An import can reintroduce an id while an asynchronous save was pending.
+        if (!list.some((entry) => entry.id === id)) persist(() => remove(id), `remove ${id}`);
+      }
+    };
+    if (typeof afterSave?.then === 'function') void afterSave.then(removeDropped);
+    else removeDropped(afterSave);
   }
 
   setAll(entries);
@@ -88,8 +101,7 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
       const entry = normalizePaipuEntry({ id, paipuId: paipuId || `mj${id.toString(36)}`, time: Math.floor(id / 1000), summary, record });
       if (!entry) throw new TypeError('Invalid game record');
       list.unshift(entry);
-      persist(() => save(entry), `save ${id}`);
-      trim();
+      trim(persist(() => save(entry), `save ${id}`));
       return entry;
     },
     /** Newest first. condition -1 all / -2 collected / roomType; lastSummaryID pages; times are Unix seconds (0 = open). */
@@ -111,8 +123,8 @@ export function createPaipuStore({ entries = [], save = () => {}, remove = () =>
       if (!entry) return null;
       entry.collected = !!collected;
       entry.collectName = collected ? String(name || '') : '';
-      persist(() => save(entry), `save ${id}`);
-      if (!collected) trim();
+      const saved = persist(() => save(entry), `save ${id}`);
+      if (!collected) trim(saved);
       return entry;
     },
     get size() { return list.length; },

@@ -20490,11 +20490,15 @@
     let list = [];
     let lastId = 0;
     const persist = (task, what) => {
+      const failed = (error) => {
+        log(`[paipu] ${what} failed: ${error?.message || error}`);
+        return false;
+      };
       try {
         const result = task();
-        if (result && typeof result.catch === "function") result.catch((error) => log(`[paipu] ${what} failed: ${error?.message || error}`));
+        return result && typeof result.then === "function" ? Promise.resolve(result).then(() => true, failed) : true;
       } catch (error) {
-        log(`[paipu] ${what} failed: ${error?.message || error}`);
+        return failed(error);
       }
     };
     function setAll(next) {
@@ -20506,7 +20510,7 @@
       list = [...byId.values()].sort((a, b) => b.id - a.id);
       lastId = list.reduce((max, entry) => Math.max(max, entry.id), 0);
     }
-    function trim() {
+    function trim(afterSave = true) {
       let kept = 0;
       const dropped = [];
       list = list.filter((entry) => {
@@ -20514,7 +20518,15 @@
         dropped.push(entry.id);
         return false;
       });
-      for (const id of dropped) persist(() => remove(id), `remove ${id}`);
+      if (!dropped.length) return;
+      const removeDropped = (saved) => {
+        if (!saved) return;
+        for (const id of dropped) {
+          if (!list.some((entry) => entry.id === id)) persist(() => remove(id), `remove ${id}`);
+        }
+      };
+      if (typeof afterSave?.then === "function") void afterSave.then(removeDropped);
+      else removeDropped(afterSave);
     }
     setAll(entries);
     return {
@@ -20525,8 +20537,7 @@
         const entry = normalizePaipuEntry({ id, paipuId: paipuId || `mj${id.toString(36)}`, time: Math.floor(id / 1e3), summary, record });
         if (!entry) throw new TypeError("Invalid game record");
         list.unshift(entry);
-        persist(() => save(entry), `save ${id}`);
-        trim();
+        trim(persist(() => save(entry), `save ${id}`));
         return entry;
       },
       /** Newest first. condition -1 all / -2 collected / roomType; lastSummaryID pages; times are Unix seconds (0 = open). */
@@ -20548,8 +20559,8 @@
         if (!entry) return null;
         entry.collected = !!collected;
         entry.collectName = collected ? String(name || "") : "";
-        persist(() => save(entry), `save ${id}`);
-        if (!collected) trim();
+        const saved = persist(() => save(entry), `save ${id}`);
+        if (!collected) trim(saved);
         return entry;
       },
       get size() {
