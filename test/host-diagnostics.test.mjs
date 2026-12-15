@@ -231,3 +231,26 @@ test('a stale static-host tab cannot resurrect a match already finished in anoth
   t.mock.timers.tick(300);
   assert.deepEqual(JSON.parse(storage.get(PROFILE_KEY)), { activeMatch: null, nickname: 'new' });
 });
+
+test('the static host boots without records when IndexedDB open is blocked, and closes a late connection', async (t) => {
+  const request = {};
+  let reads = 0, closed = 0, ready = false;
+  const app = page(t, new Map(), 'browser', '', (context) => {
+    context.indexedDB = { open: () => request };
+  });
+  app.context.__mjHost.ready.then(() => { ready = true; });
+  await new Promise(setImmediate);
+  request.onblocked?.();
+  await new Promise(setImmediate);
+  assert.equal(ready, true, 'a blocked record database must not block the entire game');
+  assert.match(app.context.__mjHost.diagnosticText(), /Game records are unavailable/);
+
+  request.result = {
+    close() { closed++; },
+    transaction() { reads++; throw new Error('must not use abandoned connection'); },
+  };
+  request.onsuccess();
+  await new Promise(setImmediate);
+  assert.equal(reads, 0);
+  assert.equal(closed, 1);
+});

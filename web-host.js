@@ -107,15 +107,31 @@
 
   /** Open the game-record database; resolves to { db, entries } or, when IndexedDB is unavailable, { db: null, entries: [] }. */
   function openPaipu() {
-    var opened;
-    try {
-      var request = indexedDB.open(PAIPU_DB, 1);
-      request.onupgradeneeded = function () { request.result.createObjectStore(PAIPU_STORE, { keyPath: 'id' }); };
-      opened = idbRequest(request);
-    } catch (e) { opened = Promise.reject(e); }
+    var opened = new Promise(function (resolve, reject) {
+      var request = indexedDB.open(PAIPU_DB, 1), abandoned = false;
+      request.onblocked = function () {
+        // Another page may hold the older database indefinitely. Records must not block game boot.
+        abandoned = true;
+        reject(new Error('The game-record database is blocked by another connection'));
+      };
+      request.onupgradeneeded = function () {
+        if (abandoned) request.transaction.abort();
+        else request.result.createObjectStore(PAIPU_STORE, { keyPath: 'id' });
+      };
+      request.onsuccess = function () {
+        if (abandoned) request.result.close();
+        else resolve(request.result);
+      };
+      request.onerror = function () { reject(request.error); };
+    });
     return opened.then(function (db) {
-      return idbRequest(db.transaction(PAIPU_STORE, 'readonly').objectStore(PAIPU_STORE).getAll()).then(function (entries) {
+      return Promise.resolve().then(function () {
+        return idbRequest(db.transaction(PAIPU_STORE, 'readonly').objectStore(PAIPU_STORE).getAll());
+      }).then(function (entries) {
         return { db: db, entries: entries };
+      }, function (error) {
+        db.close();
+        throw error;
       });
     }).catch(function (error) {
       console.warn('[web-host] Game records are unavailable in this browser; they will not be kept', error);
