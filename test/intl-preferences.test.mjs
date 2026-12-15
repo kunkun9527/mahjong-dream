@@ -239,3 +239,24 @@ test('the outer page forwards real launch parameters and never manufactures an u
     assert.equal(Frame.src, 'game.html' + search);
   }
 });
+
+for (const scenario of ['blocked', 'missing store']) {
+  test('optional preferences do not strand boot: ' + scenario, async () => {
+    let closed = 0, started = 0, ready = false;
+    const request = { result: {
+      close() { closed++; },
+      transaction() { started++; throw new Error('missing FILE_DATA'); },
+    } };
+    const ctx = createContext({ open: () => request });
+    vm.runInContext(source, ctx);
+    const startup = ctx.preparePlayerPrefs().then(() => { ready = true; });
+    if (scenario === 'blocked') request.onblocked?.();
+    else request.onsuccess();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ready, true);
+    await startup;
+    if (scenario === 'blocked') request.onsuccess();
+    assert.equal(closed, 1);
+    assert.equal(started, scenario === 'blocked' ? 0 : 1);
+  });
+}

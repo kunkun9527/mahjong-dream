@@ -220,7 +220,9 @@
           var open;
           try { open = indexedDB.open("/idbfs", 21); }
           catch (error) { done(); return; } // Preferences are optional when the browser denies storage.
-          open.onerror = function () { done(); };
+          var skipped = false;
+          // A different tab can block the upgrade indefinitely. Do not seed late, after Unity has started.
+          open.onblocked = open.onerror = function () { skipped = true; done(); };
           open.onupgradeneeded = function () {
             var db = open.result;
             var store = db.objectStoreNames.contains("FILE_DATA")
@@ -229,9 +231,13 @@
           };
           open.onsuccess = function () {
             var db = open.result;
-            var tx = db.transaction("FILE_DATA", "readwrite");
-            var store = tx.objectStore("FILE_DATA");
-            var request = store.get(prefsPath);
+            if (skipped) { db.close(); return; }
+            var tx, store, request;
+            try {
+              tx = db.transaction("FILE_DATA", "readwrite");
+              store = tx.objectStore("FILE_DATA");
+              request = store.get(prefsPath);
+            } catch (error) { db.close(); done(); return; }
             request.onsuccess = function () {
               var file = request.result;
               var before = file ? file.contents : new Uint8Array([85, 110, 105, 116, 121, 80, 114, 102, 0, 0, 1, 0, 0, 0, 16, 0]);
