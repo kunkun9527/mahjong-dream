@@ -163,3 +163,17 @@ test('styles differ clearly: in the same position, the direction of calls, riich
   assert.ok(fold('Kana') > 0.2, `Kana fold ${fold('Kana')}`);
   console.log(JSON.stringify(Object.fromEntries(PROBES.map((n) => [n, { call: call(n).toFixed(2), riichi: riichi(n).toFixed(2), fold: fold(n).toFixed(2) }]))));
 });
+
+test('roster: attack, call, riichi and noise stay bounded even with a situational trait', () => {
+  for (const npc of NPCS) {
+    const e = { aiStyles: [npc.style], dealerSeat: 0, remain: 10, roundWind: 1, players: [{ seat: 1, riichi: true }] };
+    const s = resolveStyle(e, 0);
+    assert.ok(Math.abs(s.callBias) <= 600 && Math.abs(s.riichiBias) <= 800, npc.nick);
+    assert.ok(s.risk >= 0.6 && s.risk <= 1.5, npc.nick);
+    assert.ok(s.jitter <= 150, npc.nick);
+    assert.ok(Math.abs(s.valueBeta) <= 0.24, npc.nick);
+  }
+  assert.equal(new Set(NPCS.map(n => JSON.stringify(n.style))).size, 19);
+  assert.ok(styleOf('Nodoka').call < styleOf('Mako').call);
+  assert.ok(styleOf('Toki').riichi < styleOf('Nodoka').riichi);
+});

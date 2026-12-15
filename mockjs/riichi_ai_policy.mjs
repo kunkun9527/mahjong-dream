@@ -38,13 +38,17 @@ function resolveStyle(engine, seat) {
   let callReach = call >= 5 ? 3 : call <= 1 ? 1 : 2;
   let riichiBias = (riichi - 3) * 400;
   let valueBeta = (value - 3) * 0.12;
-  // Situational traits act on top of the base axes (not clamped back to 5), so maxed-out NPCs still show them.
+  // Apply situational preferences before bounding the combined offsets.
   if (trait === 'dealer' && seat === engine.dealerSeat) risk *= 0.82;
   if (trait === 'late' && engine.remain != null && engine.remain <= (engine.sanma ? 27 : 35)) risk *= 0.82;
   if (trait === 'east' && engine.roundWind === 1) { callBias += 300; callReach = Math.min(3, callReach + 1); valueBeta -= 0.12; }
   if (trait === 'chase' && engine.players?.some((pl) => pl.seat !== seat && pl.riichi)) riichiBias += 800;
   return {
-    risk, callBias, callReach, riichiBias, valueBeta,
+    risk: Math.max(0.60, risk),
+    callBias: Math.min(600, callBias),
+    callReach,
+    riichiBias: Math.min(800, riichiBias),
+    valueBeta: Math.max(-0.24, valueBeta),
     jitter: JITTER_POINTS[raw.jitter] || 0,
     keepDora: trait === 'dora',
     kan: trait === 'kan',
