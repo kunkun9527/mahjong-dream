@@ -28,3 +28,7 @@
 - 2026-12：外层 f2/f3/f11 先验形状，20018 的即时回复列表不含异步推送；20162 的恢复回调绑定 socket 和牌桌代次。重放只遍历捕获的数组，过期批次允许确认已消费前缀但不能解冻，最终 ACK 由服务端复核。
 
 - 牌谱 RPC：20801 列表、20803/20805 收藏变更（提供双编号时须一致）、20901 回放（校验真实座位）。仅发布可完整编码的整场牌谱；见 `test/paipu-rpc-identity.test.mjs`、`test/paipu-recording.test.mjs`。
+
+## 恢复与动作验收
+
+`server.js` 的 20018 先核对内层路由再交给会话。冷入桌等 20408 送达；同页局面失败重试受 `_retryWithoutSnapshot` 约束。证据见 `../test/gameplay-protocol.property.test.mjs` 与[实机对照](../docs/audits/gameplay-reliability-2026-12.md)。

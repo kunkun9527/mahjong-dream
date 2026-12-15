@@ -54,3 +54,7 @@
 ## AI、NPC 和牌谱验收
 
 [本轮审查](docs/audits/ai-npc-paipu-2026-12.md)列出复跑命令。策略入口看 `mockjs/riichi_ai_policy.mjs`，读牌看 `mockjs/riichi_ai_read.mjs`；整场录制从 `mockjs/browser_entry.mjs` 到 `mock/server.js`、`mockjs/paipu.mjs`。回放核对器在 `test/helpers/paipu-replay.mjs`，由 `test/paipu-replay-audit.test.mjs` 和 `test/paipu-special.test.mjs` 驱动。
+
+## 游玩诊断与可复现属性
+
+从 [实机证据和缺陷映射](docs/audits/gameplay-reliability-2026-12.md) 进入。界面操作→`mock/server.js`（连接与表代次）→`mockjs/browser_entry.mjs`（活动授权）→`mockjs/engine.mjs`（裁判）。确认反向看 `clock-bridge.js` 的原生信号。七个 `test/gameplay-*.property.test.mjs` 与 `test/helpers/gameplay-property.mjs` 使用独立的确定性样本、同类失败缩减；扩样 `MJ_PROP_SCALE=2 node --test test/gameplay-*.property.test.mjs`。

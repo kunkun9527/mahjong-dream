@@ -82,6 +82,12 @@ The reconnect banner has an **Export diagnostics** button. You can also run `__m
 
 The local backend owns the countdown: each hand's dealer opening has 8 seconds plus a shared 20-second bank, starting after the foreground hand becomes actionable and has a paint opportunity. Other decisions have 5 seconds plus the remaining bank. An empty bank shows only the white base countdown, not 5+0; the bank part is yellow. Background play continues without waiting for animation frames; only real disconnections freeze it. A new page re-enters the table before replaying; same-page recovery may use a snapshot. Both paths wait for Unity's actual consumption confirmation. Reloading after a normal page exit preserves the spent base and bank time for the current decision; replay itself does not charge time. The hash-pinned derived client preserves the original Unity files. Controlled Edge tests cover close/reopen recovery on both hosts; full OS suspension, natural robbing-kan/north windows and mobile remain unverified. See [current status](docs/handoff.md).
 
+### Why didn't I get a Pon button?
+
+Leave the third automatic-action toggle (**C** / **鸣**) **white** for manual calls. Green means *skip calls*; it is not an enable button for Pon. Check the pair you had **when** the tile was discarded, not just your current hand. You cannot Pon after riichi or on the final discard. Sanma allows Pon but not Chi. The win toggle has priority if both options were sent to the local server.
+
+A genuine disconnect freezes your decision. If a position snapshot isn't confirmed within 30 seconds, the next connection retries using the hand history. Wait for the table to become playable; reconnecting does not refill the clock. [Client observations, checks and limitations (Chinese)](docs/audits/gameplay-reliability-2026-12.md).
+
 ## FAQ
 
 **The screen stays black or loading stops.** Use a recent Chrome or Edge with hardware acceleration on, then refresh. The first load needs a stable connection.
