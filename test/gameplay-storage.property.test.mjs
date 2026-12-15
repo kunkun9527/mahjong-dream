@@ -73,3 +73,50 @@ test('projected time consumes base then reserve and never charges frozen time', 
     },
   });
 });
+
+const hostSource = await fs.readFile(new URL('../web-host.js', import.meta.url), 'utf8');
+function savePage(shared) {
+  let next;
+  const events = new Map();
+  const noop = () => {};
+  const context = vm.createContext({
+    location: { search: '' }, URLSearchParams, navigator: {},
+    console: { log: noop, warn: noop, error: noop },
+    setTimeout: () => 1, clearTimeout: noop,
+    localStorage: { getItem: (key) => shared.get(key) ?? null, setItem: (key, value) => shared.set(key, value), removeItem: (key) => shared.delete(key) },
+    sessionStorage: { getItem: () => null, setItem: noop },
+    addEventListener: (name, callback) => events.set(name, [...(events.get(name) || []), callback]),
+    document: { head: { appendChild: (script) => script.onload() }, body: { appendChild: noop },
+      createElement: () => ({ style: {}, setAttribute: noop }) },
+    __mj: { server: { quiet: noop, FakeWebSocket: function () {} }, host: {
+      createPaipuStore: () => ({}), normalizeProfile: (value) => value,
+      createProfileHost: () => ({ load: () => false, recoverMatch: async () => {}, touch: () => true, snapshot: () => next }),
+    } },
+  });
+  context.__mj.server.FakeWebSocket.prototype.send = noop;
+  context.window = context;
+  vm.runInContext(hostSource, context);
+  return {
+    ready: context.__mjHost.ready,
+    leave(state) { next = state; for (const callback of events.get('pagehide') || []) callback(); },
+  };
+}
+
+test('the older tab cannot resurrect a finished match after any number of staggered close events', async () => {
+  await property({
+    seed: 0xba6d2026, samples: 100,
+    generate: (r) => ({ id: Math.floor(r() * 10000), attempts: 1 + Math.floor(r() * 8) }),
+    check: async ({ id, attempts }) => {
+      const key = 'mahjong-dream/profile';
+      const old = { activeMatch: { id } };
+      const next = { activeMatch: null, played: id + 1 };
+      const shared = new Map([[key, JSON.stringify(old)]]);
+      const stale = savePage(shared);
+      const fresh = savePage(shared);
+      await Promise.all([stale.ready, fresh.ready]);
+      fresh.leave(next);
+      for (let i = 0; i < attempts; i++) stale.leave(old);
+      assert.deepEqual(JSON.parse(shared.get(key)), next);
+    },
+  });
+});
