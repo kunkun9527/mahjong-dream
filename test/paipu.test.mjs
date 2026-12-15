@@ -28,12 +28,13 @@ function rpc(session, mid, seq, payload) {
 }
 
 const users = [{ seat: 0, uid: 1, name: 'me', rank: 1, score: 30000 }];
-const entry = (id, extra = {}) => ({ id, paipuId: `p${id}`, summary: { roomType: 7, users }, record: new Uint8Array([1, 2, 3]), ...extra });
+const summary = (roomType = 7) => ({ gameType: 4001, subType: 1, roomType, users });
+const entry = (id, extra = {}) => ({ id, paipuId: `p${id}`, summary: summary(), record: new Uint8Array([1, 2, 3]), ...extra });
 
 test('store: newest first, pages by lastSummaryID, filters by tab and time', () => {
   const store = createPaipuStore();
   for (let i = 1; i <= 25; i++) {
-    store.add({ now: i * 1000, record: new Uint8Array([i]), summary: { roomType: i % 2 ? 7 : 8, users } });
+    store.add({ now: i * 1000, record: new Uint8Array([i]), summary: summary(i % 2 ? 7 : 8) });
   }
   const first = store.list({});
   assert.equal(first.length, 20);
@@ -44,8 +45,8 @@ test('store: newest first, pages by lastSummaryID, filters by tab and time', () 
   assert.ok(store.list({ condition: 8 }).every((e) => e.summary.roomType === 8));
   assert.deepEqual(store.list({ timeStart: 3, timeEnd: 4 }).map((e) => e.time), [4, 3]);
   // Two matches ending in the same millisecond still get distinct, increasing ids.
-  const a = store.add({ now: 1, record: new Uint8Array([1]), summary: { users } });
-  const b = store.add({ now: 1, record: new Uint8Array([1]), summary: { users } });
+  const a = store.add({ now: 1, record: new Uint8Array([1]), summary: summary() });
+  const b = store.add({ now: 1, record: new Uint8Array([1]), summary: summary() });
   assert.ok(b.id > a.id && a.id > 25_000);
 });
 
@@ -53,9 +54,9 @@ test('store: keeps the newest uncollected records up to the limit; collected one
   const saved = [];
   const removed = [];
   const store = createPaipuStore({ limit: 3, save: (e) => saved.push(e.id), remove: (id) => removed.push(id) });
-  for (let i = 1; i <= 3; i++) store.add({ now: i, record: new Uint8Array([i]), summary: { users } });
+  for (let i = 1; i <= 3; i++) store.add({ now: i, record: new Uint8Array([i]), summary: summary() });
   assert.equal(store.collect(1, true, 'best').collectName, 'best');
-  for (let i = 4; i <= 6; i++) store.add({ now: i, record: new Uint8Array([i]), summary: { users } });
+  for (let i = 4; i <= 6; i++) store.add({ now: i, record: new Uint8Array([i]), summary: summary() });
   assert.deepEqual(store.list({}).map((e) => e.id), [6, 5, 4, 1]);
   assert.deepEqual(removed, [2, 3]);
   assert.deepEqual(store.list({ condition: -2 }).map((e) => e.id), [1]);
@@ -79,7 +80,7 @@ test('store: export/import round trip; invalid entries are dropped; persistence 
   assert.deepEqual([...other.get('p2').record], [1, 2, 3]);
   assert.deepEqual(removed, [3]);
   assert.equal(normalizePaipuEntry({ ...entry(5), summary: {} }), null);
-  store.add({ now: 10, record: new Uint8Array([1]), summary: { users } });
+  store.add({ now: 10, record: new Uint8Array([1]), summary: summary() });
   assert.match(logs.join('\n'), /disk full/);
 });
 
@@ -279,13 +280,13 @@ test('a failed new record write does not delete the older durable record it woul
     save: (row) => row.id === 2 ? promise : undefined,
     remove: (id) => removed.push(id),
   });
-  store.add({ now: 2, record: new Uint8Array([2]), summary: { users } });
+  store.add({ now: 2, record: new Uint8Array([2]), summary: summary() });
   assert.deepEqual(removed, [], 'no durable deletion before the replacement save succeeds');
   reject(new Error('fixture disk full'));
   await new Promise(setImmediate);
   assert.deepEqual(removed, [], 'failed replacement must keep the older durable data');
 
-  store.add({ now: 3, record: new Uint8Array([3]), summary: { users } });
+  store.add({ now: 3, record: new Uint8Array([3]), summary: summary() });
   assert.deepEqual(removed, [2], 'a successful synchronous save still trims immediately');
 });
 
@@ -298,7 +299,7 @@ test('a successful deferred replacement only deletes after its save, never delet
       save: () => promise,
       remove: (id) => removed.push(id),
     });
-    store.add({ now: 2, record: new Uint8Array([2]), summary: { users } });
+    store.add({ now: 2, record: new Uint8Array([2]), summary: summary() });
     assert.deepEqual(removed, []);
     if (reintroduced) store.replaceAll([entry(1)]);
     resolve();
@@ -308,7 +309,7 @@ test('a successful deferred replacement only deletes after its save, never delet
 });
 
 const transferableEntry = (id, options = {}) => entry(id, {
-  summary: { gameType: 4001, subType: 1, roomType: 7, users },
+  summary: summary(),
   record: P.W().s(7, P.W().s(1, P.W().s(1, new Uint8Array()).v(101, 1001).v(102, 1).bytes()).bytes()).bytes(),
   ...options,
 });
@@ -431,4 +432,23 @@ test('old JSON exports still import with exact replay bytes and collection flags
   const imported = { ...original, id: 2, paipuId: 'legacy', collected: true, collectName: '昔の対局' };
   await host.handle({ action: 'import', profile: JSON.parse(JSON.stringify({ ...oldExport, paipu: [imported] })) });
   assert.deepEqual(await loadPaipu(directory), [imported]);
+});
+
+test('a corrupt persisted row cannot poison the valid game-record list or its next export', async () => {
+  const good = transferableEntry(1);
+  const missingFields = { ...good.summary };
+  delete missingFields.subType;
+  const store = createPaipuStore({ entries: [
+    transferableEntry(2, { summary: { ...good.summary, users: [null] } }),
+    transferableEntry(3, { summary: missingFields }),
+    good,
+  ] });
+  const session = mock.createSession();
+  session.paipu = store;
+  assert.deepEqual(store.list({}).map((row) => row.id), [1]);
+  const [reply] = rpc(session, 20801, 1, P.W().v(5, -1).bytes());
+  assert.equal(reply[2], 20802);
+  assert.equal(P.parse(reply[3]).filter(([field, wire]) => field === 2 && wire === 2).length, 1);
+  assert.doesNotThrow(() => store.validateReplacement(store.exportAll()));
+  session.destroy();
 });

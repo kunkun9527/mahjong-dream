@@ -20484,12 +20484,21 @@
   var PAIPU_PAGE = 20;
   var CONDITION_ALL = -1;
   var CONDITION_COLLECTED = -2;
+  function validSummary(summary) {
+    if (!summary || !Array.isArray(summary.users) || !summary.users.length || summary.users.length > 4 || ![summary.gameType, summary.subType, summary.roomType].every(Number.isSafeInteger) || summary.roomId != null && !Number.isSafeInteger(summary.roomId) || summary.gameId != null && typeof summary.gameId !== "string") return false;
+    const seats = /* @__PURE__ */ new Set();
+    for (const user of summary.users) {
+      if (!user || ![user.seat, user.uid, user.rank, user.score].every(Number.isSafeInteger) || user.seat < 0 || user.seat > 3 || seats.has(user.seat) || user.name != null && typeof user.name !== "string" || user.warrior != null && !Number.isSafeInteger(user.warrior) || user.skin != null && !Number.isSafeInteger(user.skin)) return false;
+      seats.add(user.seat);
+    }
+    return true;
+  }
   function normalizePaipuEntry(value) {
     if (!value || typeof value !== "object") return null;
     const id = Number(value.id);
     if (!Number.isSafeInteger(id) || id <= 0 || typeof value.paipuId !== "string" || !value.paipuId) return null;
     const summary = value.summary;
-    if (!summary || typeof summary !== "object" || !Array.isArray(summary.users)) return null;
+    if (!validSummary(summary)) return null;
     let record = value.record;
     if (typeof record === "string") {
       try {
@@ -20500,10 +20509,11 @@
     } else if (record instanceof ArrayBuffer) record = new Uint8Array(record);
     else if (ArrayBuffer.isView(record)) record = new Uint8Array(record.buffer, record.byteOffset, record.byteLength);
     if (!(record instanceof Uint8Array) || !record.length) return null;
+    const time = Number(value.time);
     return {
       id,
       paipuId: value.paipuId,
-      time: Number(value.time) || Math.floor(id / 1e3),
+      time: Number.isSafeInteger(time) && time > 0 ? time : Math.floor(id / 1e3),
       collected: !!value.collected,
       collectName: typeof value.collectName === "string" ? value.collectName : "",
       summary,
@@ -20518,13 +20528,6 @@
       const invalid = () => new TypeError(`Invalid game record at index ${index}`);
       const entry = normalizePaipuEntry(value);
       if (!entry || ids.has(entry.id) || recordIds.has(entry.paipuId)) throw invalid();
-      const { summary } = entry;
-      const seats = /* @__PURE__ */ new Set();
-      if (![summary.gameType, summary.subType, summary.roomType].every(Number.isSafeInteger) || summary.roomId != null && !Number.isSafeInteger(summary.roomId) || summary.gameId != null && typeof summary.gameId !== "string" || !summary.users.length || summary.users.length > 4) throw invalid();
-      for (const user of summary.users) {
-        if (!user || ![user.seat, user.uid, user.rank, user.score].every(Number.isSafeInteger) || user.seat < 0 || user.seat > 3 || seats.has(user.seat) || user.name != null && typeof user.name !== "string" || user.warrior != null && !Number.isSafeInteger(user.warrior) || user.skin != null && !Number.isSafeInteger(user.skin)) throw invalid();
-        seats.add(user.seat);
-      }
       try {
         const hands = protocol.parse(entry.record).filter(([field, wire]) => field === 7 && wire === 2);
         if (!hands.length) throw invalid();

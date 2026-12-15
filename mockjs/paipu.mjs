@@ -16,23 +16,42 @@ export const PAIPU_PAGE = 20;
 const CONDITION_ALL = -1;
 const CONDITION_COLLECTED = -2;
 
+// Legacy rows and newly imported rows must both be safe to encode as PaiPuSummaryData.
+function validSummary(summary) {
+  if (!summary || !Array.isArray(summary.users) || !summary.users.length || summary.users.length > 4
+      || ![summary.gameType, summary.subType, summary.roomType].every(Number.isSafeInteger)
+      || (summary.roomId != null && !Number.isSafeInteger(summary.roomId))
+      || (summary.gameId != null && typeof summary.gameId !== 'string')) return false;
+  const seats = new Set();
+  for (const user of summary.users) {
+    if (!user || ![user.seat, user.uid, user.rank, user.score].every(Number.isSafeInteger)
+        || user.seat < 0 || user.seat > 3 || seats.has(user.seat)
+        || (user.name != null && typeof user.name !== 'string')
+        || (user.warrior != null && !Number.isSafeInteger(user.warrior))
+        || (user.skin != null && !Number.isSafeInteger(user.skin))) return false;
+    seats.add(user.seat);
+  }
+  return true;
+}
+
 /** Validate one entry from storage or an imported save; returns a clean copy or null. */
 export function normalizePaipuEntry(value) {
   if (!value || typeof value !== 'object') return null;
   const id = Number(value.id);
   if (!Number.isSafeInteger(id) || id <= 0 || typeof value.paipuId !== 'string' || !value.paipuId) return null;
   const summary = value.summary;
-  if (!summary || typeof summary !== 'object' || !Array.isArray(summary.users)) return null;
+  if (!validSummary(summary)) return null;
   let record = value.record;
   if (typeof record === 'string') {
     try { record = base64ToBytes(record); } catch { return null; }
   } else if (record instanceof ArrayBuffer) record = new Uint8Array(record);
   else if (ArrayBuffer.isView(record)) record = new Uint8Array(record.buffer, record.byteOffset, record.byteLength);
   if (!(record instanceof Uint8Array) || !record.length) return null;
+  const time = Number(value.time);
   return {
     id,
     paipuId: value.paipuId,
-    time: Number(value.time) || Math.floor(id / 1000),
+    time: Number.isSafeInteger(time) && time > 0 ? time : Math.floor(id / 1000),
     collected: !!value.collected,
     collectName: typeof value.collectName === 'string' ? value.collectName : '',
     summary,
@@ -49,20 +68,6 @@ function validateReplacement(values) {
     const invalid = () => new TypeError(`Invalid game record at index ${index}`);
     const entry = normalizePaipuEntry(value);
     if (!entry || ids.has(entry.id) || recordIds.has(entry.paipuId)) throw invalid();
-    const { summary } = entry;
-    const seats = new Set();
-    if (![summary.gameType, summary.subType, summary.roomType].every(Number.isSafeInteger)
-        || (summary.roomId != null && !Number.isSafeInteger(summary.roomId))
-        || (summary.gameId != null && typeof summary.gameId !== 'string')
-        || !summary.users.length || summary.users.length > 4) throw invalid();
-    for (const user of summary.users) {
-      if (!user || ![user.seat, user.uid, user.rank, user.score].every(Number.isSafeInteger)
-          || user.seat < 0 || user.seat > 3 || seats.has(user.seat)
-          || (user.name != null && typeof user.name !== 'string')
-          || (user.warrior != null && !Number.isSafeInteger(user.warrior))
-          || (user.skin != null && !Number.isSafeInteger(user.skin))) throw invalid();
-      seats.add(user.seat);
-    }
     // Confirm the actual replay envelope: at least one hand and protocol step, not just nonempty base64.
     try {
       const hands = protocol.parse(entry.record).filter(([field, wire]) => field === 7 && wire === 2);
