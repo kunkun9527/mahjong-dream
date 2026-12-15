@@ -381,3 +381,17 @@ test('ron also closes the claim window: the Hu claim notice and NtfQiangCardEnd 
   assert.deepEqual(f.frames[1].payload.seats, [1]);
   assert.equal(f.frames[1].payload.action, PlayAction.Hu);
 });
+
+test('stopping a session after a prior settlement does not finish the match', async () => {
+  const finish = [];
+  const session = new RiichiSession({ speed: 0, seed: 17,
+    onFinish: (scores) => finish.push(scores), onFrame: () => {} });
+  const engine = session.ensureEngine();
+  engine.scores = [26000, 24000, 25000, 25000];
+  await flush();
+  assert.ok(engine._prepareWaiter, 'next hand is waiting for ready');
+  session.stop();
+  await flush();
+  assert.equal(engine.matchOver, false);
+  assert.deepEqual(finish, [], 'abandoning a table is not a scored match completion');
+});

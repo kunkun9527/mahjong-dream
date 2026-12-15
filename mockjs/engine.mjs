@@ -283,7 +283,7 @@ var GameEngine = class {
     while (!this.finished) {
       await this.runHand();
     }
-    if (this.scores && this.onFinish) this.onFinish(this.scores);
+    if (this.matchOver && this.scores && this.onFinish) this.onFinish(this.scores);
   }
   // ================= One hand =================
   async runHand() {
