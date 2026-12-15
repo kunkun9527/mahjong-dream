@@ -2,6 +2,8 @@
 
 > 面向下一位开发者或 AI agent。本文只记录接手工作所需的当前状态、约束和行动顺序；系统原理详见 [`technical-architecture.md`](technical-architecture.md)，功能完成度详见 [`repair-backlog.md`](repair-backlog.md)。
 >
+> 2026-12-15（首个鸣牌窗及中途掉线）：[断点、实战日志与双宿主验收](audits/bugfix-2026-12-early-disconnect.md)。已入桌但首个 HUD 尚未就绪的同页直接走整手恢复，保留真实结算/主动退桌。实战补充日志只记录到恢复确认前，不据此断定原始关闭触发方或最终 UI。报故障时先保留关闭源、恢复批次与 ACK 日志，勿在截断前推断已离桌。
+>
 > 2026-12-15（后端边界拆分）：[ADR 0012](adr/0012-session-effects-boundaries.md) 与[架构报告本轮追加](audits/backend-architecture-2026-12.md#第二区段2026-12-15-边界拆分实施)。读牌局动作先看 DecisionWindow 与纯规则、读恢复和匹配先区分 Table/Recovery/Session，并从完整同种子对拍命令起手。
 >
 > 2026-12-15（后端架构）：[架构判断、种子对拍与属性盘点](audits/backend-architecture-2026-12.md)。保留单一权威和两宿主，先拆纯帧读取及存储字节编码，不重写回放、规则、时钟或档案事务。对已停 RiichiSession 的迟到请求不得重建。

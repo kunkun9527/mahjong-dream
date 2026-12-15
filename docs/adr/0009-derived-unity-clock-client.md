@@ -45,3 +45,7 @@ AI 在已送达批次之后继续产生帧时，服务端发宿主侧带 `{mjSyn
 真实 Unity 可以消费快照却不报告 Reload 完成。30 秒无确认不解冻，下一连接改用本手历史并重新核对确认。此为服务端路径变更，不改 Unity 派生件、哈希、时限或桥的确认条件。[证据与回归](../audits/gameplay-reliability-2026-12.md)。
 
 边界后续（2026-12）：[ADR 0012](0012-session-effects-boundaries.md) 将权威真人钟状态移入 DecisionWindow，未调整 Unity 的原生 ready/reload 条件、页面时钟桥或默认值。
+
+### 2026-12-15：准备、HUD 与恢复是三条不同的证据
+
+重连先依据真实投递的本桌通知和合法 Prepare 绑定当前页面。同页首张可操作牌尚未绘制时，直接重放本手而不走原生快照 Reload；后续按既有快照与 30 秒后备路径。合法动作已经早到并被冻结时不接受同窗迟到 ready。旧的 ACK、结算及主动退桌契约保持。详见[实机审查](../audits/bugfix-2026-12-early-disconnect.md)。

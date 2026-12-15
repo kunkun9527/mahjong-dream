@@ -49,6 +49,7 @@ The original 3D anime-style client, characters, voices and table animations are 
   - Editing is locked during a match. Finish or leave the match first.
 - **Game logs:** the **Log** button on the room-select screen lists your last 100 finished matches plus any you bookmark. The replay can show every player's hand.
 - Both versions can resume a match after a refresh. If you leave for over five minutes, the AI finishes the match instead. Use one game tab in the browser version: a tab with an older save cannot persist further progress.
+- If the connection drops, wait for the recovery banner. A delivered replay is not yet playable; the timer resumes only after Unity has consumed and drawn the table. If recovery stalls, use **Export diagnostics** on the banner before refreshing. The log distinguishes a local socket close request from a close event alone.
 
 ## Offline Version (Windows)
 

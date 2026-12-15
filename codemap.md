@@ -62,3 +62,5 @@
 [后端架构评估与性质盘点](docs/audits/backend-architecture-2026-12.md)：共享权威引擎不变；只读帧解析、字节 codec 和可复现对拍可各自定位。
 
 [ADR 0012](docs/adr/0012-session-effects-boundaries.md)：牌局规则与真人钟由 GameEngine/DecisionWindow 分工；Table、Recovery、Session 分管桌代次、恢复门与连接。mock 入口不变。
+
+首个鸣牌窗与中途掉线的区分见[实机诊断及修复](docs/audits/bugfix-2026-12-early-disconnect.md)：确认进桌页面与确认 HUD 可操作是两件事，先查 Recovery 所选路径和桥接层的消费/渲染门，再判断是否真的退桌。保存合并是有界待写窗，两宿主不被纯流量无限延期。

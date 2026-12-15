@@ -9,7 +9,7 @@ Node 宿主（ADR 0007）：启动器、静态文件 + 回环 WebSocket 服务�
 - `profile.mjs` — `userdata/profile.json` 的读取、损坏备份和原子写入；牌谱 `userdata/paipu/<id>.json` 的读取、写入、删除（`server.mjs` 排队串行）；默认值、规范化、段位、战绩从 `mockjs/profile.mjs` 转出。
 
 ## Flow
-浏览器 → `/ws` → `mock.FakeWebSocket` 派发 → `profile_host` 挂在会话上的回调 → `persistSoon()`（50 ms 合并）把档案与 `lobbyData` 串行写盘；修改器请求走 `saveNow()`，写盘完成后才应答。
+浏览器 → 真实 `/ws` → `mock.dispatch` + 当前连接适配器 → `profile_host` 挂在会话上的回调 → `persistSoon()`（从首个待保存请求起 50 ms 合并）把最新档案与 `lobbyData` 串行写盘；后续流量不挪动该截止点，修改器请求走 `saveNow()`，写盘完成后才应答。
 
 ## Integration
 - Depends on: `mock/*.js`（经 `globalThis.__mj`）、`mockjs/profile_host.mjs`、`mockjs/profile.mjs`

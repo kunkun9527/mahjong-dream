@@ -26,3 +26,6 @@
 backend-trace.mjs 对两个独立构建按固定种子输出 wire、档案、动作、计时、牌谱逐场对拍；命令及边界见[评估报告](../docs/audits/backend-architecture-2026-12.md)。
 
 backend-trace.mjs 的同种子矩阵扩到 12 种子，增加真实 AI 决策及 --clock-only；先固定双方同一输入，不舍去输出时间与序列。
+# 同种子恢复回归
+
+`backend-trace.mjs <checkout> --full` 对拍四种人数/局长组合的实际帧、AI 决策、时间投影、检查点和牌谱字节；`--clock-only` 另跑实际 20162、真人摸打/待碰时钟样本。原生 Unity 的实际按钮与恢复结果是独立验证，不能从脚本摘要替代。

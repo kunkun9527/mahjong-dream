@@ -44,3 +44,5 @@
 storage-codec.mjs 是共享的字节与 Base64 转换，paipu.mjs 不再为此依赖 profile_host.mjs；档案宿主的原编码出口保留。关停的 RiichiSession 不可被晚到请求复活。
 
 decision-window.mjs 管真人期望、缓存、确认、等待与单调时钟；riichi_action_rules.mjs 纯动作规则；session-records.mjs 管检查点和全明牌采集。GameEngine 仍写牌/分数及编排有序效果。
+
+合法 Prepare 明确向恢复层报告已受理，不代表可起表；同窗已受理并缓存的人类动作不会因迟到的 ready 再计时。退桌释放等待时，旧 Prepare、吃碰动画和拔北的异步续体不得再改手牌、消费补牌或开新窗。
