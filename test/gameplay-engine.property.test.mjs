@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { property } from './helpers/gameplay-property.mjs';
 import { RiichiSession } from '../mockjs/browser_entry.mjs';
 import { engineFixture } from './helpers/riichi-fixtures.mjs';
-import { PlayAction as A, Result as R, RiichiMsg } from '../mockjs/proto_enum.mjs';
+import { PlayAction as A, Result as R, RiichiMsg, LiuJuType } from '../mockjs/proto_enum.mjs';
 
 test('property: a legal pon is advertised to the human and applied exactly once in either table size', async () => {
   await property({
@@ -254,6 +254,38 @@ test('property: retiring a seeded table at Prepare or its first human wait canno
         assert.deepEqual(engine.players[0].hand, hand);
         assert.deepEqual([frames.length, records.length, engine.players[0].timeBank], counts);
       } finally { game.stop(); }
+    },
+  });
+});
+
+test('property: a split fourth-kan discard closes exactly once before abort, with or without a declined ron', async () => {
+  await property({ seed: 0x41a0a402, samples: 64,
+    generate: (r, i) => ({
+      players: i % 2 ? 3 : 4, ron: Boolean(i & 2), card: 472 + Math.floor(r() * 3), from: 1 + Math.floor(r() * 2),
+    }),
+    shrink: s => s.card > 472 ? [{ ...s, card: 472 }] : [],
+    async check({ players, ron, card, from }) {
+      const { engine, frames } = engineFixture({ players, maxHands: 1 });
+      engine.kanCount = 4;
+      for (let i = 0; i < 4; i++) {
+        engine.players[1 + i % 2].melds.push({ type: 'ankan', tiles: [1, 2, 3, 4].map(c => 210 + 10 * i + c) });
+      }
+      const me = engine.players[0];
+      me.hand = [251, 261, 271, 311, 321, 331, 371, 381, 391, 451, 452, 453, ron ? 471 : 461];
+      engine.updateWaits(me);
+      engine.players[from].discards = [card];
+      const done = engine.discard(from, card, A.Normal);
+      const offer = frames.find(f => f.event === RiichiMsg.ENtfPlayCard).payload.userInfos[0];
+      assert.deepEqual(offer.canQiangActions, ron ? [A.Hu, A.Guo] : []);
+      if (ron) assert.equal(engine.submitClaim({ action: A.Guo }), R.Succ);
+      await done;
+      const events = frames.map(f => f.event);
+      assert.deepEqual(events, [RiichiMsg.ENtfPlayCard, ...(ron ? [RiichiMsg.ENtfQiangCard] : []),
+        RiichiMsg.ENtfQiangCardEnd, RiichiMsg.ENtfGameStop]);
+      if (ron) assert.equal(frames[1].payload.action, A.Guo);
+      assert.deepEqual(frames.at(-2).payload.seats, []);
+      assert.equal(frames.at(-2).payload.action, A.Guo);
+      assert.equal(frames.at(-1).payload.liuJuType, LiuJuType.SiGang);
     },
   });
 });

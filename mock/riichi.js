@@ -15611,6 +15611,8 @@
         if (p.seat !== discarderSeat && (canQiang[p.seat]?.includes(PlayAction.Hu) || p.waits?.includes(kindOf2(card))) && !all.some((claim2) => claim2.seat === p.seat && claim2.action === PlayAction.Hu)) this.markPassedRon(p);
       }
       if (this.pendingFourKanAbort() && !all.some((claim2) => claim2.action === PlayAction.Hu)) {
+        await this.closeEmptyClaimWindow();
+        if (this.handEnded || this.finished) return;
         this.confirmRiichiDeclaration(this.players[discarderSeat]);
         await this.abortiveDraw(LiuJuType.SiGang, discarderSeat);
         return;

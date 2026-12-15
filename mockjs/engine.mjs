@@ -1144,6 +1144,10 @@ var GameEngine = class {
     }
     // A fourth kan can still be a rinshan tsumo; after it, discards are settled for ron first, then the hand is drawn; no further pon/chi.
     if (this.pendingFourKanAbort() && !all.some((claim) => claim.action === PlayAction.Hu)) {
+      // Even this ron-only discard opened a client claim phase. Finish it
+      // before GameStop, just as for the four-winds and four-riichi aborts.
+      await this.closeEmptyClaimWindow();
+      if (this.handEnded || this.finished) return;
       this.confirmRiichiDeclaration(this.players[discarderSeat]);
       await this.abortiveDraw(LiuJuType.SiGang, discarderSeat);
       return;
