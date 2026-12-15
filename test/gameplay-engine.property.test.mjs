@@ -56,3 +56,57 @@ test('property: a legal pon is advertised to the human and applied exactly once 
     }
   });
 });
+
+test('property: a four-kan terminal window excludes non-wins but preserves ordinary pon opportunities otherwise', async () => {
+  await property({
+    seed: 0x41a0a401,
+    samples: 120,
+    generate: random => ({
+      players: random() < 0.5 ? 3 : 4,
+      rank: 1 + Math.floor(random() * 7),
+      prior: Math.floor(random() * 4),
+      split: random() < 0.5
+    }),
+    shrink: ({ players, rank, prior, split }) => rank > 1 ? [{ players, rank: 1, prior, split }] : [],
+    check: ({ players, rank, prior, split }) => {
+      const { engine } = engineFixture({ players });
+      const base = 400 + 10 * rank;
+      const fourth = prior === 3;
+      engine.kanCount = fourth ? 4 : prior;
+      for (let i = 0; i < engine.kanCount; i++) {
+        const owner = split && i === 3 ? 2 : 1;
+        engine.players[owner].melds.push({ type: 'ankan', tiles: [1, 2, 3, 4].map(copy => 210 + i * 10 + copy) });
+      }
+      engine.players[0].hand = [base + 1, base + 2, 221];
+      assert.deepEqual(engine.claimActions(0, 1, base + 3), fourth && split ? [] : [A.Peng, A.Guo]);
+    }
+  });
+});
+
+test('property: passed ron persists until a draw or the whole riichi hand ends', async () => {
+  await property({
+    seed: 0x83f0a381,
+    samples: 96,
+    generate: random => ({ players: random() < 0.5 ? 3 : 4, riichi: random() < 0.5,
+      replacement: random() < 0.5, rank: 1 + Math.floor(random() * 7) }),
+    shrink: ({players, riichi, replacement, rank}) => rank > 1 ? [{ players, riichi, replacement, rank: 1 }] : [],
+    check: async ({ players, riichi, replacement, rank }) => {
+      const { engine } = engineFixture({ players });
+      const p = engine.players[0];
+      p.riichi = riichi;
+      engine.markPassedRon(p);
+      assert.equal(engine.isFuriten(p), true);
+      const tile = 200 + rank * 10 + 1;
+      engine.wall = [tile, 371];
+      engine.remain = engine.wall.length;
+      engine.replacements = [tile + 1];
+      engine.awaitTurn = async () => {};
+      // Drawing for another seat must not release this seat's restriction.
+      await engine.turnDraw(1);
+      assert.equal(engine.isFuriten(p), true);
+      if (replacement) assert.equal(await engine.drawReplacement(0), true);
+      else await engine.turnDraw(0);
+      assert.equal(engine.isFuriten(p), riichi);
+    }
+  });
+});
