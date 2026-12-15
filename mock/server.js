@@ -886,7 +886,12 @@
   function collectPaipu(sess, payload, collected) {
     var d = P.dict(payload);
     var name = collected && d[2] instanceof Uint8Array ? P.fromUtf8(d[2]) : '';
-    var entry = sess.paipu ? sess.paipu.collect(signed(d[1]), collected, name) : null;
+    var summaryId = signed(d[1]);
+    var recordId = d[collected ? 3 : 2];
+    var match = recordId instanceof Uint8Array && sess.paipu ? sess.paipu.get(P.fromUtf8(recordId)) : null;
+    // Old clients may omit paiPuID; when both identities are present they must agree.
+    var entry = sess.paipu && (recordId === undefined || (match && match.id === summaryId))
+      ? sess.paipu.collect(summaryId, collected, name) : null;
     return [[collected ? 20804 : 20806, P.W().v(1, entry ? 0 : 1).bytes(), 1, null]];
   }
   HANDLERS[20803] = function (sess, payload) { return collectPaipu(sess, payload, true); };
