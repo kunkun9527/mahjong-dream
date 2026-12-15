@@ -1,0 +1,155 @@
+Mahjong Dream diagnostics; host=browser
+
+[page]
+2026-12-13T19:30:51.739Z [log] [mock] DT39 refresh point corrected (%s): key=%s %s  refreshTime %s -> %s  (DT39 v%d) startup 2 weekly 8/2/2026, 6:00:00 PM 12/20/2026, 5:00:00 PM 21520
+2026-12-13T19:30:51.739Z [log] [mock] DT39 refresh point corrected (%s): key=%s %s  refreshTime %s -> %s  (DT39 v%d) startup 1 daily 7/31/2026, 6:00:00 PM 12/14/2026, 5:00:00 PM 21520
+2026-12-13T19:30:56.033Z [log] [clock-bridge] ready host=browser build=0d6b04dfe140c028
+2026-12-13T19:30:57.253Z [warn] The referenced script (Unknown) on this Behaviour is missing!
+
+2026-12-13T19:30:57.255Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-13T19:30:57.255Z [error] A scripted object (script unknown or not yet loaded) has a different serialization layout when loading. (Read 40 bytes but expected 328 bytes)
+Did you #ifdef UNITY_EDITOR a section of your serialized properties in any of your scripts?
+
+2026-12-13T19:30:58.138Z [error] [SRDebugger] Error loading trigger prefab
+
+2026-12-13T19:30:58.188Z [warn] Manual synchronization of Unity Application.persistentDataPath via JS_FileSystem_Sync() is deprecated and will be later removed in a future Unity version. The persistent data directory will be automatically synchronized instead on file modification. Pass config.autoSyncPersistentDataPath = true; to configuration in createUnityInstance() to opt in to the new behavior.
+2026-12-13T19:31:01.184Z [warn] The referenced script (MK.Glow.URP.MKGlow) on this Behaviour is missing!
+
+2026-12-13T19:31:01.185Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-13T19:31:01.185Z [warn] The referenced script (MK.Glow.URP.MKGlow) on this Behaviour is missing!
+
+2026-12-13T19:31:01.185Z [warn] The referenced script on this Behaviour (Game Object '<null>') is missing!
+
+2026-12-13T19:31:01.202Z [log] [offline] game WS handed to in-page backend wss://mahjong-dream.pages.dev/ws?undefined
+2026-12-13T19:31:01.216Z [log] [offline] WS connected wss://riichiproxy1.mahjongdreamone.com:443
+2026-12-13T19:31:01.424Z [log] [request] {"mid":20001,"name":"KGameServerLoginRequest","seq":2,"bytes":672,"result":"handled","replies":[20002]}
+2026-12-13T19:31:01.611Z [log] [request] {"mid":100141,"name":"KclientLobbyQueryUserDataRequest","seq":3,"bytes":309,"result":"handled","replies":[100142]}
+2026-12-13T19:31:01.739Z [log] [request] {"mid":100141,"name":"KclientLobbyQueryUserDataRequest","seq":4,"bytes":309,"result":"handled","replies":[100142]}
+2026-12-13T19:31:01.741Z [log] [request] {"mid":21401,"name":"KgetAwardsCompetitionRequest","seq":5,"bytes":29,"result":"handled","replies":[21402]}
+2026-12-13T19:31:02.937Z [log] [request] {"mid":21401,"name":"KgetAwardsCompetitionRequest","seq":7,"bytes":29,"result":"handled","replies":[21402]}
+2026-12-13T19:31:07.621Z [log] [request] {"mid":100903,"name":"KtaskClientEventRequest","seq":9,"bytes":45,"result":"handled","replies":[100904]}
+2026-12-13T19:31:09.308Z [log] [request] {"mid":20403,"name":"KgameServerRankingMatchRequest","seq":10,"bytes":44,"result":"handled","replies":[20404]}
+2026-12-13T19:31:11.012Z [log] [riichi] New round players=3 seed=3011893196 maxHands=64
+2026-12-13T19:31:11.476Z [log] [client] <- ReqPrepare
+2026-12-13T19:31:11.478Z [log] [request] {"mid":20018,"name":"?","seq":11,"bytes":33,"result":"handled","replies":[]}
+2026-12-13T19:31:11.519Z [log] [hand] E1-0 hand start, dealer P1 scores[35000,35000,35000] riichi sticks 0 dora N wall 90
+2026-12-13T19:31:12.854Z [warn] No mesh data available for mesh Cylinder002 on particle system Particle System (1). Make sure Read/Write Enabled is set in the importer to work on the particle system renderer
+
+2026-12-13T19:31:13.354Z [log] [discard] E1-0 P1 discard R wall 50 can call none
+2026-12-13T19:31:13.441Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":13,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-13T19:31:13.441Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":14,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-13T19:31:14.389Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":15,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-13T19:31:15.187Z [log] [discard] E1-0 P2 discard W wall 49 can call none
+2026-12-13T19:31:17.313Z [log] [clock] E1-0 {"event":"resolve","id":1,"kind":"draw","elapsedMs":551.4000000059605,"bankLeft":20,"defaultMinTimeout":5,"leftTimer":20,"timeoutMs":27448.59999999404,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:17.313Z [log] [human] E1-0 discard 1m time used 0.6s time bank 20s
+2026-12-13T19:31:17.313Z [log] [client] <- ReqPlayCard action=0 card=1m timeout=0 -> 0
+2026-12-13T19:31:17.313Z [log] [request] {"mid":20018,"name":"?","seq":17,"bytes":38,"result":"handled","replies":[]}
+2026-12-13T19:31:17.325Z [log] [discard] E1-0 P0 discard 1m wall 48 can call none
+2026-12-13T19:31:19.166Z [log] [discard] E1-0 P1 discard Wh wall 47 can call none
+2026-12-13T19:31:21.710Z [log] [kan] E1-0 P2 closed kan 9s kan count 2
+2026-12-13T19:31:22.829Z [log] [discard] E1-0 P2 discard 1m wall 45 can call none
+2026-12-13T19:31:23.769Z [log] [client] <- ReqPlayCard action=0 card=9m timeout=0 -> 0
+2026-12-13T19:31:23.769Z [log] [request] {"mid":20018,"name":"?","seq":19,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:31:24.103Z [log] [clock] E1-0 {"event":"resolve","id":2,"kind":"draw","elapsedMs":139.6000000089407,"bankLeft":20,"defaultMinTimeout":5,"leftTimer":20,"timeoutMs":27860.39999999106,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:24.103Z [log] [human] E1-0 discard 9m time used 0.1s time bank 20s
+2026-12-13T19:31:24.105Z [log] [discard] E1-0 P0 discard 9m wall 44 can call none
+2026-12-13T19:31:25.958Z [log] [discard] E1-0 P1 discard W wall 43 can call none
+2026-12-13T19:31:27.798Z [log] [discard] E1-0 P2 discard 9m wall 42 can call none
+2026-12-13T19:31:30.860Z [log] [clock] E1-0 {"event":"resolve","id":3,"kind":"draw","elapsedMs":2258,"bankLeft":20,"defaultMinTimeout":3,"leftTimer":20,"timeoutMs":25742,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:30.860Z [log] [human] E1-0 discard W time used 2.3s time bank 20s
+2026-12-13T19:31:30.860Z [log] [client] <- ReqPlayCard action=0 card=W timeout=0 -> 0
+2026-12-13T19:31:30.860Z [log] [request] {"mid":20018,"name":"?","seq":21,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:31:30.878Z [log] [discard] E1-0 P0 discard W wall 41 can call none
+2026-12-13T19:31:32.716Z [log] [discard] E1-0 P1 discard 1p wall 40 can call none
+2026-12-13T19:31:34.569Z [log] [discard] E1-0 P2 discard R wall 39 can call none
+2026-12-13T19:31:37.026Z [log] [clock] E1-0 {"event":"resolve","id":4,"kind":"draw","elapsedMs":1659.8999999910593,"bankLeft":20,"defaultMinTimeout":4,"leftTimer":20,"timeoutMs":26340.10000000894,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:37.026Z [log] [human] E1-0 discard Wh time used 1.7s time bank 20s
+2026-12-13T19:31:37.026Z [log] [client] <- ReqPlayCard action=0 card=Wh timeout=0 -> 0
+2026-12-13T19:31:37.026Z [log] [request] {"mid":20018,"name":"?","seq":24,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:31:37.036Z [log] [discard] E1-0 P0 discard Wh(tsumogiri) wall 38 can call none
+2026-12-13T19:31:38.903Z [log] [discard] E1-0 P1 discard 1m wall 37 can call none
+2026-12-13T19:31:40.751Z [log] [discard] E1-0 P2 discard 8s(tsumogiri) wall 36 can call none
+2026-12-13T19:31:42.581Z [log] [clock] E1-0 {"event":"resolve","id":5,"kind":"draw","elapsedMs":1041.7000000029802,"bankLeft":20,"defaultMinTimeout":4,"leftTimer":20,"timeoutMs":26958.29999999702,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:42.581Z [log] [human] E1-0 discard 1s time used 1.0s time bank 20s
+2026-12-13T19:31:42.581Z [log] [client] <- ReqPlayCard action=0 card=1s timeout=0 -> 0
+2026-12-13T19:31:42.582Z [log] [request] {"mid":20018,"name":"?","seq":26,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:31:42.592Z [log] [discard] E1-0 P0 discard 1s wall 35 can call P2:pon
+2026-12-13T19:31:44.422Z [log] [discard] E1-0 P1 discard R(tsumogiri) wall 34 can call none
+2026-12-13T19:31:46.266Z [log] [discard] E1-0 P2 discard 9m(tsumogiri) wall 33 can call none
+2026-12-13T19:31:48.415Z [log] [clock] E1-0 {"event":"resolve","id":6,"kind":"draw","elapsedMs":1382.9000000059605,"bankLeft":20,"defaultMinTimeout":4,"leftTimer":20,"timeoutMs":26617.09999999404,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:48.415Z [log] [human] E1-0 discard 1p time used 1.4s time bank 20s
+2026-12-13T19:31:48.415Z [log] [client] <- ReqPlayCard action=0 card=1p timeout=0 -> 0
+2026-12-13T19:31:48.415Z [log] [request] {"mid":20018,"name":"?","seq":28,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:31:48.434Z [log] [discard] E1-0 P0 discard 1p wall 32 can call none
+2026-12-13T19:31:50.279Z [log] [discard] E1-0 P1 discard S wall 31 can call none
+2026-12-13T19:31:52.116Z [log] [discard] E1-0 P2 discard 5s wall 30 can call none
+2026-12-13T19:31:53.686Z [log] [clock] E1-0 {"event":"resolve","id":7,"kind":"draw","elapsedMs":792.5999999940395,"bankLeft":20,"defaultMinTimeout":5,"leftTimer":20,"timeoutMs":27207.40000000596,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:53.686Z [log] [human] E1-0 discard N time used 0.8s time bank 20s
+2026-12-13T19:31:53.686Z [log] [client] <- ReqPlayCard action=10 card=N timeout=0 -> 0
+2026-12-13T19:31:53.686Z [log] [request] {"mid":20018,"name":"?","seq":30,"bytes":41,"result":"handled","replies":[]}
+2026-12-13T19:31:55.241Z [log] [clock] E1-0 {"event":"resolve","id":8,"kind":"draw","elapsedMs":757.7999999970198,"bankLeft":20,"defaultMinTimeout":5,"leftTimer":20,"timeoutMs":27242.20000000298,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:55.241Z [log] [human] E1-0 discard N time used 0.8s time bank 20s
+2026-12-13T19:31:55.241Z [log] [client] <- ReqPlayCard action=10 card=N timeout=0 -> 0
+2026-12-13T19:31:55.241Z [log] [request] {"mid":20018,"name":"?","seq":31,"bytes":41,"result":"handled","replies":[]}
+2026-12-13T19:31:57.479Z [log] [clock] E1-0 {"event":"resolve","id":9,"kind":"draw","elapsedMs":1468.4000000059605,"bankLeft":20,"defaultMinTimeout":4,"leftTimer":20,"timeoutMs":26531.59999999404,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:31:57.479Z [log] [human] E1-0 discard E time used 1.5s time bank 20s
+2026-12-13T19:31:57.479Z [log] [client] <- ReqPlayCard action=0 card=E timeout=0 -> 0
+2026-12-13T19:31:57.480Z [log] [request] {"mid":20018,"name":"?","seq":33,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:31:57.498Z [log] [discard] E1-0 P0 discard E wall 27 can call none
+2026-12-13T19:31:59.363Z [log] [discard] E1-0 P1 discard S wall 26 can call none
+2026-12-13T19:32:01.209Z [log] [discard] E1-0 P2 discard 8s(tsumogiri) wall 25 can call none
+2026-12-13T19:32:03.068Z [log] [clock] E1-0 {"event":"resolve","id":10,"kind":"draw","elapsedMs":1085.2000000029802,"bankLeft":20,"defaultMinTimeout":4,"leftTimer":20,"timeoutMs":26914.79999999702,"source":"client","bankBefore":20,"bankAfter":20}
+2026-12-13T19:32:03.068Z [log] [human] E1-0 discard 3p time used 1.1s time bank 20s
+2026-12-13T19:32:03.068Z [log] [client] <- ReqPlayCard action=0 card=3p timeout=0 -> 0
+2026-12-13T19:32:03.069Z [log] [request] {"mid":20018,"name":"?","seq":35,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:32:03.086Z [log] [discard] E1-0 P0 discard 3p(tsumogiri) wall 24 can call none
+2026-12-13T19:32:04.986Z [log] [discard] E1-0 P1 discard 2s wall 23 can call P2:pon
+2026-12-13T19:32:06.828Z [log] [discard] E1-0 P2 discard E wall 22 can call none
+2026-12-13T19:32:16.241Z [log] [clock] E1-0 {"event":"resolve","id":11,"kind":"draw","elapsedMs":8626.300000011921,"bankLeft":16.373699999988077,"defaultMinTimeout":0,"leftTimer":17,"timeoutMs":19373.69999998808,"source":"client","bankBefore":20,"bankAfter":16.373699999988077}
+2026-12-13T19:32:16.242Z [log] [human] E1-0 discard 9p time used 8.6s time bank 16.4s
+2026-12-13T19:32:16.242Z [log] [client] <- ReqPlayCard action=0 card=9p timeout=0 -> 0
+2026-12-13T19:32:16.242Z [log] [request] {"mid":20018,"name":"?","seq":38,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:32:16.267Z [log] [discard] E1-0 P0 discard 9p(tsumogiri) wall 21 can call none
+2026-12-13T19:32:18.123Z [log] [discard] E1-0 P1 discard S(tsumogiri) wall 20 can call none
+2026-12-13T19:32:19.963Z [log] [discard] E1-0 P2 discard 3p wall 19 can call none
+2026-12-13T19:32:21.804Z [log] [clock] E1-0 {"event":"resolve","id":12,"kind":"draw","elapsedMs":1050.5,"bankLeft":16.373699999988077,"defaultMinTimeout":4,"leftTimer":17,"timeoutMs":23323.199999988075,"source":"client","bankBefore":16.373699999988077,"bankAfter":16.373699999988077}
+2026-12-13T19:32:21.804Z [log] [human] E1-0 discard 1s time used 1.1s time bank 16.4s
+2026-12-13T19:32:21.804Z [log] [client] <- ReqPlayCard action=0 card=1s timeout=0 -> 0
+2026-12-13T19:32:21.804Z [log] [request] {"mid":20018,"name":"?","seq":40,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:32:21.817Z [log] [discard] E1-0 P0 discard 1s(tsumogiri) wall 18 can call P2:pon
+2026-12-13T19:32:23.705Z [log] [discard] E1-0 P1 discard 9p wall 17 can call none
+2026-12-13T19:32:25.530Z [log] [discard] E1-0 P2 discard G(tsumogiri) wall 16 can call P0:pon
+2026-12-13T19:32:26.957Z [log] [clock] E1-0 {"event":"resolve","id":13,"kind":"claim","elapsedMs":864.4000000059605,"bankLeft":16.373699999988077,"defaultMinTimeout":5,"leftTimer":17,"timeoutMs":23509.299999982115,"source":"client","bankBefore":16.373699999988077,"bankAfter":16.373699999988077}
+2026-12-13T19:32:26.958Z [log] [human] E1-0 pon G G time used 0.9s time bank 16.4s
+2026-12-13T19:32:26.958Z [log] [claim] <- ReqQiangCard action=pon other=[461,462] timeout=0 at=864.1000000089407ms -> 0 window=seat0<from2 card463 can[pon/pass]
+2026-12-13T19:32:26.958Z [log] [request] {"mid":20018,"name":"?","seq":43,"bytes":44,"result":"handled","replies":[]}
+2026-12-13T19:32:26.969Z [log] [meld] E1-0 P0 pon P2's G hand[G G]
+2026-12-13T19:32:29.970Z [log] [clock] E1-0 {"event":"resolve","id":14,"kind":"draw","elapsedMs":1411.2000000029802,"bankLeft":16.373699999988077,"defaultMinTimeout":4,"leftTimer":17,"timeoutMs":22962.499999985095,"source":"client","bankBefore":16.373699999988077,"bankAfter":16.373699999988077}
+2026-12-13T19:32:29.970Z [log] [human] E1-0 discard 7s time used 1.4s time bank 16.4s
+2026-12-13T19:32:29.970Z [log] [client] <- ReqPlayCard action=0 card=7s timeout=0 -> 0
+2026-12-13T19:32:29.970Z [log] [request] {"mid":20018,"name":"?","seq":44,"bytes":39,"result":"handled","replies":[]}
+2026-12-13T19:32:29.989Z [log] [discard] E1-0 P0 discard 7s wall 16 can call P1:pon
+2026-12-13T19:32:31.849Z [log] [discard] E1-0 P1 discard 1m(tsumogiri) wall 15 can call none
+2026-12-13T19:32:31.894Z [log] [clock] E1-0 {"event":"pause","defaultMinTimeout":5,"leftTimer":17}
+2026-12-13T19:32:31.894Z [warn] [offline] WS error simulated network drop
+2026-12-13T19:32:31.894Z [log] [offline] WS closed {"code":1006,"reason":"","wasClean":false,"sent":59,"recv":163}
+2026-12-13T19:32:32.971Z [log] [mock] reconnect: session taken over, push paused, waiting for client 20162
+2026-12-13T19:32:32.971Z [log] [offline] game WS handed to in-page backend wss://mahjong-dream.pages.dev/ws?undefined
+2026-12-13T19:32:33.025Z [log] [offline] WS connected wss://riichiproxy1.mahjongdreamone.com:443
+2026-12-13T19:32:33.046Z [log] [request] {"mid":20001,"name":"KGameServerLoginRequest","seq":46,"bytes":710,"result":"handled","replies":[20002]}
+2026-12-13T19:32:33.089Z [log] [request] {"mid":100141,"name":"KclientLobbyQueryUserDataRequest","seq":47,"bytes":309,"result":"handled","replies":[100142]}
+2026-12-13T19:32:33.090Z [log] [resync] got 20162, time since WS restore 118ms, in progress=1
+2026-12-13T19:32:33.102Z [log] [reload] snapshot build succeeded frames=116
+2026-12-13T19:32:33.111Z [log] [clock-bridge] recovery started id=4284cf8e-7edc-427f-8976-43d85b07b21f
+2026-12-13T19:32:33.111Z [log] [resync] waiting for client consume confirmation id=4284cf8e-7edc-427f-8976-43d85b07b21f snapshot=true
+2026-12-13T19:32:33.112Z [log] [resync] match in progress, returning TableInfo, with position snapshot, only resending newer frames
+2026-12-13T19:32:33.113Z [log] [request] {"mid":20162,"name":"KGameServerOffline2OnlineRequest","seq":48,"bytes":309,"result":"handled","replies":[20163]}
+2026-12-13T19:32:33.113Z [log] [request] {"mid":21401,"name":"KgetAwardsCompetitionRequest","seq":49,"bytes":29,"result":"handled","replies":[21402]}
+2026-12-13T19:32:33.279Z [log] [resync] starting replay (dealt=true start=116/116 frames)
+2026-12-13T19:32:33.279Z [log] [resync] replay queued, history progress 116/116 frames, took 0ms, clock still frozen
+2026-12-13T19:32:33.279Z [log] [resync] replay delivered, waiting for client to finish id=4284cf8e-7edc-427f-8976-43d85b07b21f counter=166
+2026-12-13T19:32:33.789Z [log] [discard] E1-0 P2 discard G(tsumogiri) wall 14 can call none
+2026-12-13T19:32:33.894Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":51,"bytes":62,"result":"handled","replies":[100004]}
+2026-12-13T19:32:33.895Z [log] [request] {"mid":100003,"name":"KClientLobbyModifyGameSettingRequest","seq":52,"bytes":62,"result":"handled","replies":[100004]}
