@@ -153,6 +153,7 @@ var RiichiSession = class {
    *  and the engine must NEVER be rebuilt in the same session afterwards: a new match must be re-matched by the client via 20403,
    *  and server.js's 20403 handler stops the old session and creates a new RiichiSession. */
   ensureEngine() {
+    if (this.stopped) return null;
     if (this.matchOver) return null;
     if (this.engine) return this.engine;
     const o = this.opts;
@@ -210,6 +211,7 @@ var RiichiSession = class {
   }
   /** Handle one inner message uplinked by the client */
   handleClient(msgType, innerBytes) {
+    if (this.stopped) return;
     if (this.matchOver) {
       if (!this._mutedLogged) {
         this._mutedLogged = true;

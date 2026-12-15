@@ -478,3 +478,27 @@ for (const during of ['draw notice', 'draw wait', 'claim notice', 'claim wait'])
     }
   });
 }
+
+test('late packets cannot recreate a retired Riichi session or persist a new match', async () => {
+  const effects = [];
+  const session = new RiichiSession({
+    speed: 0, seed: 11,
+    onRecord: () => effects.push('record'),
+    onFrame: () => effects.push('frame'),
+    onSettingsChange: () => effects.push('settings'),
+  });
+  session.ensureEngine();
+  session.stop();
+  await flush();
+  const before = effects.slice();
+  try {
+    session.handleClient(RiichiMsg.EReqPrepare, new Uint8Array());
+    session.handleClient(RiichiMsg.EReqSetInternalState, encodeMsg('ReqSetInternalState', { InternalState: { 2: 1 } }));
+    assert.equal(session.ensureEngine(), null);
+    await flush();
+    assert.equal(session.engine, null);
+    assert.deepEqual(effects, before);
+  } finally {
+    session.stop();
+  }
+});
