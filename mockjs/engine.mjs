@@ -498,6 +498,7 @@ var GameEngine = class {
     if (await this.resolveKanRob(seat, tile, canQiang, {})) return;
     // Nobody robbed the North: close the claim window like any other quiet window.
     await this.closeEmptyClaimWindow();
+    if (this.handEnded || this.finished) return;
 
     p.hand.splice(p.hand.indexOf(tile), 1);
     p.melds.push({ type: "babei", tiles: [tile] });

@@ -5,6 +5,7 @@ import { GameEngine } from '../mockjs/engine.mjs';
 import { property } from './helpers/gameplay-property.mjs';
 import { engineFixture, tiles } from './helpers/riichi-fixtures.mjs';
 import { calcWin, furoGroupStr } from '../mockjs/ai.mjs';
+import { PlayAction } from '../mockjs/proto_enum.mjs';
 import { RiichiMsg, LiuJuType } from '../mockjs/proto_enum.mjs';
 
 const integer = (random, n) => Math.floor(random() * n);
@@ -433,5 +434,40 @@ test('property: a later invalid ron cannot commit a preceding valid winner’s l
       assert.deepEqual(donor.hand, [card]);
       assert.equal(donor.drawnTile, card);
       assert.deepEqual(frames, []);
+    } });
+});
+
+test('property: stopping a sanma game during the unrobbed North claim close must not commit the pull', async () => {
+  await property({ seed: 0x71a12, samples: 48,
+    generate: r => ({ seat: integer(r, 3), copy: 1 + integer(r, 4), riichi: r() < 0.5 }),
+    shrink: s => s.seat ? [{ ...s, seat: 0 }] : [],
+    async check({ seat, copy, riichi }) {
+      const { engine, frames } = engineFixture({ players: 3 });
+      const p = engine.players[seat];
+      const north = 440 + copy;
+      p.hand = [...tiles('123p456p789s555z2s'), north];
+      p.drawnTile = north;
+      p.riichi = riichi;
+      engine.wall = [111, 391, 471];
+      engine.remain = engine.wall.length;
+      engine.replacements = [222];
+      assert.ok(engine.turnActions(seat, true).includes(PlayAction.BaBei));
+      const blocked = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      engine._d = async () => {
+        if (!frames.some(f => f.event === RiichiMsg.ENtfQiangCardEnd)) return;
+        blocked.resolve();
+        await release.promise;
+      };
+      let laterTurns = 0;
+      engine.awaitTurn = async () => { laterTurns++; };
+      const action = engine.doBaBei(seat, north);
+      await Promise.race([action.then(() => assert.fail('North pull did not reach the close boundary')), blocked.promise]);
+      const before = structuredClone({ hand: p.hand, melds: p.melds, wall: engine.wall, replacements: engine.replacements, remain: engine.remain });
+      engine.stop();
+      release.resolve();
+      await action;
+      assert.deepEqual({ hand: p.hand, melds: p.melds, wall: engine.wall, replacements: engine.replacements, remain: engine.remain }, before);
+      assert.equal(laterTurns, 0);
     } });
 });

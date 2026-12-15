@@ -15395,6 +15395,7 @@
       await this._d(this.T.claim);
       if (await this.resolveKanRob(seat, tile, canQiang, {})) return;
       await this.closeEmptyClaimWindow();
+      if (this.handEnded || this.finished) return;
       p.hand.splice(p.hand.indexOf(tile), 1);
       p.melds.push({ type: "babei", tiles: [tile] });
       for (const player of this.players) player.ippatsu = false;
