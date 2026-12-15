@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { GameEngine } from '../mockjs/engine.mjs';
 import { property } from './helpers/gameplay-property.mjs';
 import { engineFixture, tiles } from './helpers/riichi-fixtures.mjs';
 import { calcWin, furoGroupStr } from '../mockjs/ai.mjs';
@@ -360,5 +362,76 @@ test('property: abort declaration counts distinct terminal and honor kinds and n
       assert.equal(engine.canJiuZhongJiuPai(p), kinds >= 9);
       engine.firstGoAround = false;
       assert.equal(engine.canJiuZhongJiuPai(p), false);
+    } });
+});
+
+test('property: wall commitment matches the initialized hand and is independent of earlier style RNG use', async () => {
+  const hash = text => createHash('sha256').update(text).digest('hex');
+  await property({ seed: 0x71a10, samples: 36,
+    generate(random) {
+      const n = count(random);
+      return { n, seed: integer(random, 2 ** 32), hand: integer(random, 32),
+        dealer: integer(random, n), akaCount: integer(random, 3), matchLength: length(random) };
+    },
+    shrink: s => s.hand ? [{ ...s, hand: 0 }] : [],
+    async check({ n, seed, hand, dealer, akaCount, matchLength }) {
+      async function setup(styled) {
+        let start;
+        const engine = new GameEngine({ players: n, seed, speed: 0, startDealer: dealer, autoHuman: true, akaCount, matchLength,
+          aiStyles: styled ? [{ attack: 3, jitter: 'mid' }] : [],
+          emit(ev, data) { if (ev === RiichiMsg.ENtfGameStart) start = data; } });
+        engine.handIndex = hand;
+        if (styled) for (let i = 0; i < 23; i++) engine.styleRngOf(0)();
+        // Exercise actual hand setup; isolate it from UI acknowledgement and decision timing.
+        engine.waitPrepare = async () => {};
+        engine.awaitTurn = async () => {};
+        await engine.runHand();
+        return { engine, start, reveal: engine.wallReveal() };
+      }
+      const { engine, start, reveal } = await setup(true);
+      assert.deepEqual(reveal, (await setup(false)).reveal);
+      const { duiCards: ids, duiCardsStr: code, duiCardsStrSalt: salt } = reveal;
+      const consumed = engine.players.flatMap(p => p.hand).concat(engine.wall, engine.deadWall);
+      assert.equal(new Set(ids).size, n === 3 ? 108 : 136);
+      assert.deepEqual([...ids].sort((a, b) => a - b), consumed.sort((a, b) => a - b));
+      assert.deepEqual(ids.slice(13 * n + 1, 13 * n + 1 + engine.wall.length), engine.wall);
+      assert.equal(ids[13 * n], engine.players[dealer].drawnTile);
+      const rinLength = n === 3 ? 8 : 4;
+      assert.equal(ids[ids.length - rinLength - 2], start.baoPreCard);
+      assert.deepEqual(ids.slice(-rinLength), engine.replacements.map((_, i, cards) => cards[i ^ 1]));
+      assert.equal(start.duiCardsStrEncode, hash(code + salt));
+      assert.equal(start.duiCardsStrSaltEncode, hash(salt));
+      // Verify these deterministic fixtures, not a general collision or secrecy guarantee.
+      const alteredCode = (code[0] === '1' ? '2' : '1') + code.slice(1);
+      assert.notEqual(start.duiCardsStrEncode, hash(alteredCode + salt));
+    } });
+});
+
+test('property: a later invalid ron cannot commit a preceding valid winner’s liability or revoke riichi', async () => {
+  await property({ seed: 0x71a11, samples: 48,
+    generate(random) {
+      const n = count(random);
+      return { n, donorSeat: integer(random, n), sticks: 1 + integer(random, 4), robbed: random() < 0.5 };
+    },
+    shrink: s => s.sticks > 1 ? [{ ...s, sticks: 1 }] : [],
+    async check({ n, donorSeat, sticks, robbed }) {
+      const { engine, frames } = engineFixture({ players: n });
+      const legal = (donorSeat + 1) % n;
+      const illegal = (donorSeat + 2) % n;
+      const donor = engine.players[donorSeat];
+      const card = 473;
+      engine.riichiSticks = sticks;
+      engine.players[legal].hand = tiles('55566677z111p22s');
+      Object.assign(donor, { riichi: true, riichiPending: true, hand: [card], drawnTile: card, score: donor.score - 1000 });
+      const score = donor.score;
+      assert.equal(engine.canRon({ ...engine.players[legal], waits: [47] }, card), true);
+      await assert.rejects(engine.winRons([legal, illegal], donorSeat, card, {}, { robbed }), new RegExp(`invalid ron seat=${illegal}`));
+      assert.deepEqual(engine.players[legal].pao, {});
+      assert.equal(engine.riichiSticks, sticks);
+      assert.equal(donor.riichiPending, true);
+      assert.equal(donor.score, score);
+      assert.deepEqual(donor.hand, [card]);
+      assert.equal(donor.drawnTile, card);
+      assert.deepEqual(frames, []);
     } });
 });
