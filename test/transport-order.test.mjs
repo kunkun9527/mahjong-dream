@@ -118,3 +118,14 @@ test('wrapper shape is validated before dispatch, sequence accounting and loggin
   decoded = [[2, 0, 20019], [11, 0, 7]];
   assert.equal(P.dict(mock.dispatch(session, raw)[0])[11], 7);
 });
+
+test('diagnostics identify 20018 by its protocol channel even without a captured name', t => {
+  const session = mock.createSession();
+  const lines = [];
+  t.mock.method(console, 'log', line => lines.push(line));
+  const frame = P.W().v(2, 20018).v(11, 2).bytes();
+  assert.deepEqual(mock.dispatch(session, frame), []);
+  const logged = JSON.parse(lines.find(line => line.startsWith('[request] ')).slice(10));
+  assert.equal(logged.name, 'kGameServerLogicData');
+  assert.deepEqual(logged.replies, []);
+});

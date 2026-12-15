@@ -61,7 +61,7 @@
     } catch (e) { /* Not a browser environment */ }
   })();
 
-  function nameOf(mid) { return (DATA.names && DATA.names[mid]) || '?'; }
+  function nameOf(mid) { return (DATA.names && DATA.names[mid]) || (mid === 20018 ? 'kGameServerLogicData' : '?'); }
   function nowS() { return Math.floor(Date.now() / 1000); }
   function nowMs() { return Date.now(); }
 
