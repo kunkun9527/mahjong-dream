@@ -229,3 +229,13 @@ test('corrupt preferences are not rewritten, and launch preparation still finish
   assert.equal(aborted.closed, true);
   assert.equal(aborted.records.size, 0);
 });
+
+test('the outer page forwards real launch parameters and never manufactures an undefined query', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const assignment = html.match(/Frame\.src\s*=\s*[^;]+;/)[0];
+  for (const search of ['', '?mjPlayers=3&mjLength=east']) {
+    const Frame = {};
+    vm.runInNewContext(assignment, { Frame, window: { location: { search } } });
+    assert.equal(Frame.src, 'game.html' + search);
+  }
+});

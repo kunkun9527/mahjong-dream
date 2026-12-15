@@ -59,7 +59,7 @@
   var Frame = document.getElementById("Frame");
 
   var setOrientation = 1
-  Frame.src = "game.html" + (window.location.search || "?undefined");
+  Frame.src = "game.html" + window.location.search;
 
   function unityRefreshOrientation(){
     document.body.offsetHeight;
