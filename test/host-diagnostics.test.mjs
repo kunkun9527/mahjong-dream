@@ -258,3 +258,16 @@ test('the static host boots without records when IndexedDB open is blocked, and 
   assert.equal(reads, 0);
   assert.equal(closed, 1);
 });
+
+test('exported browser diagnostics expand host placeholders without serializing object contents', async (t) => {
+  const { context } = page(t, new Map(), 'browser');
+  await context.__mjHost.ready;
+  context.console.log('[mock] DT39 (%s): key=%s %s (v%d) %%', 'startup', 2, 'weekly', 21520);
+  context.console.warn('fixture %s %s', { save: 'private' });
+  context.console.log('[mock] plain %s');
+  const text = context.__mjHost.diagnosticText();
+  assert.match(text, /DT39 \(startup\): key=2 weekly \(v21520\) %/);
+  assert.match(text, /fixture \[object Object\] %s/);
+  assert.match(text, /plain %s/);
+  assert.doesNotMatch(text, /private/);
+});

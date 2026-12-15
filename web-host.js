@@ -49,9 +49,19 @@
         particleWarnings.add(meshWarning[1]);
       }
       // Do not serialize arbitrary objects (which may contain whole saves or network payloads).
-      var line = (new Date().toISOString() + ' [' + name + '] ' + args.map(function (arg) {
-        return arg && arg.stack ? arg.stack : String(arg);
-      }).join(' ')).slice(0, 2000);
+      var fields = args.map(function (arg) {
+        return arg && arg.stack ? String(arg.stack) : String(arg);
+      });
+      var message = fields.shift() || '';
+      var next = 0;
+      if (typeof args[0] === 'string' && fields.length) {
+        message = message.replace(/%[%sdif]/g, function (token) {
+          if (token === '%%') return '%';
+          return next < fields.length ? fields[next++] : token;
+        });
+      }
+      var line = (new Date().toISOString() + ' [' + name + '] ' +
+        [message].concat(fields.slice(next)).join(' ')).slice(0, 2000);
       diagnosticLines.push(line);
       if (diagnosticLines.length > 5000) diagnosticLines.shift();
       if (mode === 'node') {
