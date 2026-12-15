@@ -17013,6 +17013,48 @@
     return T.toObject(m, { defaults: true, arrays: true, objects: true, enums: Number });
   }
 
+  // mockjs/session-records.mjs
+  init_process_shim();
+  function createSessionRecords({ encode, log, onRecord, now = () => Date.now() }) {
+    const hands = [];
+    let failed = false;
+    let lastMs = 0;
+    const recordsEvent = (ev) => ev >= RiichiMsg.ENtfToPrepare && ev <= RiichiMsg.ENtfGameStop;
+    function discard() {
+      hands.length = 0;
+      failed = true;
+    }
+    return {
+      get hands() {
+        return hands;
+      },
+      get failed() {
+        return failed;
+      },
+      get lastMs() {
+        return lastMs;
+      },
+      discardLiveFailure(ev) {
+        if (recordsEvent(ev)) discard();
+      },
+      capture(ev, name, bytes, full) {
+        if (!recordsEvent(ev) || failed) return;
+        try {
+          const recordBytes = full ? encode(name, full) : bytes;
+          if (ev === RiichiMsg.ENtfToPrepare || !hands.length) hands.push([]);
+          lastMs = Math.max(lastMs, now());
+          hands[hands.length - 1].push([ev, recordBytes, lastMs]);
+        } catch (error) {
+          discard();
+          log("[paipu] Encode failed " + name + ": " + error.message);
+        }
+      },
+      checkpoint(engine, { force = false } = {}) {
+        if (force || !engine.replaying) onRecord(engine.matchRecord());
+      }
+    };
+  }
+
   // mockjs/shop.mjs
   var shop_exports = {};
   __export(shop_exports, {
@@ -21054,9 +21096,20 @@
       this.engine = null;
       this.stopped = false;
       this.matchOver = false;
-      this.paipuHands = [];
-      this.paipuFailed = false;
-      this.lastPaipuMs = 0;
+      this.records = createSessionRecords({
+        encode: encodeMsg,
+        log: (message) => this.log(message),
+        onRecord: (record) => this.onRecord(record)
+      });
+    }
+    get paipuHands() {
+      return this.records.hands;
+    }
+    get paipuFailed() {
+      return this.records.failed;
+    }
+    get lastPaipuMs() {
+      return this.records.lastMs;
     }
     /** A new connection has not yet synced its auto-action toggles and must not inherit the old page's authorization; this does not change saves or timers. */
     resetClientSettings() {
@@ -21071,7 +21124,6 @@
         this.log("[riichi] Unknown event number " + ev);
         return;
       }
-      const recordable = ev >= RiichiMsg.ENtfToPrepare && ev <= RiichiMsg.ENtfGameStop;
       let bytes;
       if (this.opts.debug && ev === RiichiMsg.ENtfQiangCard) {
         this.log(`[claim] -> NtfQiangCard seat=${payload?.seat} action=${claimText(payload?.action)} other=${JSON.stringify(payload?.otherCards || [])}`);
@@ -21085,30 +21137,12 @@
       try {
         bytes = encodeMsg(name, payload);
       } catch (e) {
-        if (recordable) this.discardPaipu();
+        this.records.discardLiveFailure(ev);
         this.log("[riichi] Encode failed " + name + ": " + e.message);
         return;
       }
-      if (recordable && !this.paipuFailed) {
-        try {
-          this.recordPaipu(ev, full ? encodeMsg(name, full) : bytes);
-        } catch (e) {
-          this.discardPaipu();
-          this.log("[paipu] Encode failed " + name + ": " + e.message);
-        }
-      }
+      this.records.capture(ev, name, bytes, full);
       this.onFrame(ev, bytes);
-    }
-    // An incomplete match cannot be made whole by a later frame. Never
-    // substitute a masked view for a recording or drop the live connection.
-    discardPaipu() {
-      this.paipuHands.length = 0;
-      this.paipuFailed = true;
-    }
-    recordPaipu(ev, bytes) {
-      if (ev === RiichiMsg.ENtfToPrepare || !this.paipuHands.length) this.paipuHands.push([]);
-      this.lastPaipuMs = Math.max(this.lastPaipuMs, Date.now());
-      this.paipuHands[this.paipuHands.length - 1].push([ev, bytes, this.lastPaipuMs]);
     }
     /** Lazily create the engine. When a match (East-wind game) ends, the session is over: the engine stops and matchOver is set,
      *  and the engine must NEVER be rebuilt in the same session afterwards: a new match must be re-matched by the client via 20403,
@@ -21145,11 +21179,9 @@
           if (!eng.replaying && o.onHumanClock) o.onHumanClock(clock);
         },
         // While replaying, the saved record is still the complete one; publish again only once the replay has caught up.
-        onRecord: () => {
-          if (!eng.replaying) this.onRecord(eng.matchRecord());
-        },
+        onRecord: () => this.records.checkpoint(eng),
         onReplayDone: (clean2) => {
-          this.onRecord(eng.matchRecord());
+          this.records.checkpoint(eng, { force: true });
           this.log("[riichi] " + (clean2 ? "match record replay complete" : "match record replay diverged, continuing from current state"));
           this._replayDone(clean2);
         },
@@ -21166,7 +21198,7 @@
       eng.log = (s) => this.log(s);
       if (!o.replayLog) {
         this._replayDone(true);
-        this.onRecord(eng.matchRecord());
+        this.records.checkpoint(eng, { force: true });
       }
       this.log("[riichi] New round players=" + o.players + " seed=" + seed + " maxHands=" + o.maxHands);
       eng.start().catch((e) => this.log("[riichi] Engine error: " + (e && e.stack || e)));

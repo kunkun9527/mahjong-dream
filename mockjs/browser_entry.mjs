@@ -1,5 +1,6 @@
 import { GameEngine } from './engine.mjs';
 import { encodeMsg, decodeMsg } from './pb.mjs';
+import { createSessionRecords } from './session-records.mjs';
 import { RiichiMsg, PlayAction, Result, ManType, YiType, LiuJuType } from './proto_enum.mjs';
 import { tileName, decodeId, tileId } from './tiles.mjs';
 import * as shop from './shop.mjs';
@@ -91,12 +92,15 @@ var RiichiSession = class {
     this.engine = null;
     this.stopped = false;
     this.matchOver = false;
-    // Game record (paipu): every notification of this match, one list per hand of [ev, bytes, ms],
-    // with all tile faces shown (see the third emit argument in engine.mjs).
-    this.paipuHands = [];
-    this.paipuFailed = false;
-    this.lastPaipuMs = 0;
+    this.records = createSessionRecords({
+      encode: encodeMsg,
+      log: (message) => this.log(message),
+      onRecord: (record) => this.onRecord(record),
+    });
   }
+  get paipuHands() { return this.records.hands; }
+  get paipuFailed() { return this.records.failed; }
+  get lastPaipuMs() { return this.records.lastMs; }
   /** A new connection has not yet synced its auto-action toggles and must not inherit the old page's authorization; this does not change saves or timers. */
   resetClientSettings() {
     this.clientInternalState = {};
@@ -110,7 +114,6 @@ var RiichiSession = class {
       this.log("[riichi] Unknown event number " + ev);
       return;
     }
-    const recordable = ev >= RiichiMsg.ENtfToPrepare && ev <= RiichiMsg.ENtfGameStop;
     let bytes;
     if (this.opts.debug && ev === RiichiMsg.ENtfQiangCard) {
       this.log(`[claim] -> NtfQiangCard seat=${payload?.seat} action=${claimText(payload?.action)} other=${JSON.stringify(payload?.otherCards || [])}`);
@@ -124,30 +127,12 @@ var RiichiSession = class {
     try {
       bytes = encodeMsg(name, payload);
     } catch (e) {
-      if (recordable) this.discardPaipu();
+      this.records.discardLiveFailure(ev);
       this.log("[riichi] Encode failed " + name + ": " + e.message);
       return;
     }
-    if (recordable && !this.paipuFailed) {
-      try {
-        this.recordPaipu(ev, full ? encodeMsg(name, full) : bytes);
-      } catch (e) {
-        this.discardPaipu();
-        this.log("[paipu] Encode failed " + name + ": " + e.message);
-      }
-    }
+    this.records.capture(ev, name, bytes, full);
     this.onFrame(ev, bytes);
-  }
-  // An incomplete match cannot be made whole by a later frame. Never
-  // substitute a masked view for a recording or drop the live connection.
-  discardPaipu() {
-    this.paipuHands.length = 0;
-    this.paipuFailed = true;
-  }
-  recordPaipu(ev, bytes) {
-    if (ev === RiichiMsg.ENtfToPrepare || !this.paipuHands.length) this.paipuHands.push([]);
-    this.lastPaipuMs = Math.max(this.lastPaipuMs, Date.now());
-    this.paipuHands[this.paipuHands.length - 1].push([ev, bytes, this.lastPaipuMs]);
   }
   /** Lazily create the engine. When a match (East-wind game) ends, the session is over: the engine stops and matchOver is set,
    *  and the engine must NEVER be rebuilt in the same session afterwards: a new match must be re-matched by the client via 20403,
@@ -182,11 +167,9 @@ var RiichiSession = class {
       deferHumanClock: o.deferHumanClock,
       onHumanClock: (clock) => { if (!eng.replaying && o.onHumanClock) o.onHumanClock(clock); },
       // While replaying, the saved record is still the complete one; publish again only once the replay has caught up.
-      onRecord: () => {
-        if (!eng.replaying) this.onRecord(eng.matchRecord());
-      },
+      onRecord: () => this.records.checkpoint(eng),
       onReplayDone: (clean) => {
-        this.onRecord(eng.matchRecord());
+        this.records.checkpoint(eng, { force: true });
         this.log("[riichi] " + (clean ? "match record replay complete" : "match record replay diverged, continuing from current state"));
         this._replayDone(clean);
       },
@@ -203,7 +186,7 @@ var RiichiSession = class {
     eng.log = (s) => this.log(s);
     if (!o.replayLog) {
       this._replayDone(true);
-      this.onRecord(eng.matchRecord());
+      this.records.checkpoint(eng, { force: true });
     }
     this.log("[riichi] New round players=" + o.players + " seed=" + seed + " maxHands=" + o.maxHands);
     eng.start().catch((e) => this.log("[riichi] Engine error: " + (e && e.stack || e)));
