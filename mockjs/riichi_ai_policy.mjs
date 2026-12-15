@@ -855,6 +855,13 @@ function riichiPolicy(engine, seat, discardKinds, level = 'intermediate', budget
   const ctx = publicContext(engine, seat, null, level, budget);
   const { p } = ctx;
   const seatWind = engine.seatWindOf(seat);
+  // Synonymous copies differ in value only by red dora. Exclude all seen physical
+  // copies before valuing the pool; never infer what any opponent actually holds.
+  const seen = new Set([...p.hand, ...engine.doraIndicators]);
+  for (const player of engine.players) {
+    for (const tile of player.discards) seen.add(tile);
+    for (const meld of player.melds) for (const tile of meld.tiles) seen.add(tile);
+  }
   let best = null;
   for (const kind of discardKinds) {
     if (!spendWork(ctx.budget, WAITS_WORK)) break;
@@ -863,7 +870,6 @@ function riichiPolicy(engine, seat, discardKinds, level = 'intermediate', budget
     hand.splice(hand.indexOf(card), 1);
     const counts = countsOf(hand);
     const w = policyWaits(ctx, counts, realMelds(p.melds).length);
-    const used = new Set(hand);
     let ukeire = 0;
     let ronUkeire = 0;
     let damaRonUkeire = 0;
@@ -874,21 +880,29 @@ function riichiPolicy(engine, seat, discardKinds, level = 'intermediate', budget
     const furiten = isFuritenWait(ctx, w.waits) || w.waits.some((idx) => indexToKind(idx) === kind);
     let complete = true;
     for (const idx of w.waits) {
-      const r = Math.max(0, ctx.remainOf(idx));
-      if (!r) continue;
-      if (!spendCalc(ctx.budget, 2)) { complete = false; break; }
-      const rw = furiten ? 0 : r * ronWeight(ctx, idx);
-      let ron = indexToTileId(idx, 1);
-      for (let copy = 1; copy <= 4 && used.has(ron); copy++) ron = indexToTileId(idx, copy);
-      const base = { ronTile: ron, doraTiles: ctx.doraTiles, roundWind: engine.roundWind, seatWind };
-      const r1 = calcWin(hand, p.melds, ctx.akaSet, { ...base, riichi: true });
-      const r0 = calcWin(hand, p.melds, ctx.akaSet, base);
-      ukeire += r;
-      ronUkeire += rw;
-      riichiPts += r * advancedPoints(ctx, r1, p.melds);
-      if (r0.hasYaku) {
-        damaUkeire += r; damaRonUkeire += rw;
-        damaPts += r * advancedPoints(ctx, r0, p.melds);
+      if (ctx.remainOf(idx) <= 0) continue;
+      const groups = new Map();
+      for (let copy = 1; copy <= 4; copy++) {
+        const tile = indexToTileId(idx, copy);
+        if (seen.has(tile)) continue;
+        const red = ctx.akaSet.has(tile);
+        const group = groups.get(red);
+        if (group) group.count++;
+        else groups.set(red, { tile, count: 1 });
+      }
+      if (!spendCalc(ctx.budget, 2 * groups.size)) { complete = false; break; }
+      for (const { tile, count } of groups.values()) {
+        const rw = furiten ? 0 : count * ronWeight(ctx, idx);
+        const base = { ronTile: tile, doraTiles: ctx.doraTiles, roundWind: engine.roundWind, seatWind };
+        const r1 = calcWin(hand, p.melds, ctx.akaSet, { ...base, riichi: true });
+        const r0 = calcWin(hand, p.melds, ctx.akaSet, base);
+        ukeire += count;
+        ronUkeire += rw;
+        riichiPts += count * advancedPoints(ctx, r1, p.melds);
+        if (r0.hasYaku) {
+          damaUkeire += count; damaRonUkeire += rw;
+          damaPts += count * advancedPoints(ctx, r0, p.melds);
+        }
       }
     }
     if (!complete) break;

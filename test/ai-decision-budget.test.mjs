@@ -293,3 +293,30 @@ test('hidden information: traps are installed before the first evaluation; none 
   assert.equal(first.budget.exhausted, true);
   assert.equal(exhausted().discardId, first.discardId);
 });
+
+test('riichi valuation: a red five already in a public river cannot price the remaining normal fives', () => {
+  const hand = [311, 321, 331, 111, 121, 131, 112, 122, 132, 191, 192, 341, 361, 471];
+  const engine = makeEngine([makePlayer(0, hand), makePlayer(1), makePlayer(2), makePlayer(3)]);
+  engine.remain = 24;
+  const visibleFive = tileId(3, 5, 1);
+  engine.players[1].discards.push(visibleFive);
+  engine.players[1].discardKinds.add(35);
+  const choices = engine.formalTenpaiDiscards(engine.players[0]);
+  assert.deepEqual(choices, [47]);
+  assert.deepEqual(riichiPolicy(engine, 0, choices, 'advanced'), { action: 'dama', card: 471 });
+  engine.akaSet.add(visibleFive);
+  assert.deepEqual(riichiPolicy(engine, 0, choices, 'advanced'), { action: 'dama', card: 471 });
+});
+
+test('riichi valuation: mixed red and normal waits are fully charged to the existing decision budget', () => {
+  const hand = [311, 321, 331, 111, 121, 131, 112, 122, 132, 191, 192, 341, 361, 471];
+  const engine = makeEngine([makePlayer(0, hand), makePlayer(1), makePlayer(2), makePlayer(3)]);
+  engine.players[1].discards.push(tileId(3, 5, 4));
+  engine.akaSet.add(tileId(3, 5, 1));
+  const small = createDecisionBudget({ calc: 3 });
+  assert.equal(riichiPolicy(engine, 0, [47], 'advanced', small), null);
+  assert.equal(small.exhausted, true);
+  const exact = createDecisionBudget({ calc: 4 });
+  assert.ok(riichiPolicy(engine, 0, [47], 'advanced', exact));
+  assert.equal(exact.calcUsed, 4);
+});
