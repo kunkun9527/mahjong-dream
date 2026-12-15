@@ -169,9 +169,10 @@ test('pao ron honba is borne by the liable player, and the same liable discarder
     await engine.endHand({ type: 'ron', winners: [1], loser, card: 111,
       wins: new Map([[1, paoWin(units, false, false)]]) });
     const expected = new Array(n).fill(50_000);
-    expected[1] += units * 32_000 + 600;
+    const twoHonba = n === 3 ? 400 : 600;
+    expected[1] += units * 32_000 + twoHonba;
     expected[loser] -= units * 32_000;
-    expected[2] -= 600;
+    expected[2] -= twoHonba;
     if (loser !== 2) {
       expected[loser] += 16_000;
       expected[2] -= 16_000;

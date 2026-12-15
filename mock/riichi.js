@@ -16045,7 +16045,7 @@
           huDelta[winner] += pureGain;
         } else {
           const base2 = win.ten || 0;
-          const honbaPayment = winnerIndex === 0 ? this.honba * 300 : 0;
+          const honbaPayment = winnerIndex === 0 ? this.honba * (n - 1) * 100 : 0;
           scores[res.loser] -= base2 + honbaPayment;
           scores[winner] += base2 + honbaPayment;
           huDelta[res.loser] -= base2;

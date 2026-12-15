@@ -254,3 +254,22 @@ for (const [players, tenpai, expected] of [
     assert.deepEqual(settlement.payload.userInfos.map(({ score }) => score), engine.scores);
   });
 }
+
+for (const [players, honbaPerRound] of [[3, 200], [4, 300]]) {
+  test(`${players}p ron pays ${honbaPerRound} points per honba to the nearest winner only`, async () => {
+    const { engine, frames } = engineFixture({ players, maxHands: 1 });
+    engine.honba = 2;
+    const before = engine.scores.slice();
+    await engine.endHand({
+      type: 'ron',
+      winners: [1, 2],
+      loser: 0,
+      card: tileId(2, 5, 1),
+      wins: new Map([[1, basicRon()], [2, basicRon()]]),
+    });
+    assert.deepEqual(engine.scores.map((score, seat) => score - before[seat]),
+      [-2000 - 2 * honbaPerRound, 1000 + 2 * honbaPerRound, 1000, ...(players === 4 ? [0] : [])]);
+    const settlement = frames.find(({ event }) => event === RiichiMsg.ENtfGameStop);
+    assert.deepEqual(settlement.payload.userInfos.map(({ score }) => score), engine.scores);
+  });
+}

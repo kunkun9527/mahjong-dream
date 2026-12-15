@@ -1621,7 +1621,7 @@ var GameEngine = class {
         huDelta[winner] += pureGain;
       } else {
         const base = win.ten || 0;
-        const honbaPayment = winnerIndex === 0 ? this.honba * 300 : 0;
+        const honbaPayment = winnerIndex === 0 ? this.honba * (n - 1) * 100 : 0;
         scores[res.loser] -= base + honbaPayment;
         scores[winner] += base + honbaPayment;
         huDelta[res.loser] -= base;
