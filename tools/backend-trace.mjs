@@ -88,8 +88,9 @@ async function clockWindows() {
   }
 }
 
-async function reconnectClock() {
-  const seed = 777, epoch = 1760000000000;
+async function reconnectClock(seed = 777, claimWindow = false) {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const epoch = 1760000000000;
   let now = 1000, sequence = 0, rng = seed ^ 0x947a800d;
   const wallNow = Date.now, oldRandom = Math.random;
   let uuidSequence = 0;
@@ -115,19 +116,57 @@ async function reconnectClock() {
     return frames;
   };
   const until = async predicate => {
-    for (let n = 0; n < 400 && !predicate(); n++) await sleep(5);
+    for (let n = 0; n < 2000 && !predicate(); n++) {
+      mock.timers.tick(1);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
     assert.ok(predicate(), 'real session did not reach the expected phase');
   };
+  const delivered = (label, type, predicate = () => true) => wire.some(([target, dir, payload]) => {
+    if (target !== label || dir !== 'down') return false;
+    const wrapper = P.dict(Buffer.from(payload, 'hex'));
+    if (wrapper[2] !== 20018) return false;
+    const body = P.dict(wrapper[3]);
+    return body[1] === R.RiichiMsg['E' + type] && predicate(R.decodeMsg(type, body[100]));
+  });
   try {
     session.onHumanClock = event => clock.push(event);
     session.resume(old);
     session.clientControl({ mjClientId: 'trace-page' }, old);
-    rpc('old', 20403, P.W().s(1, P.W().v(1, 4001).v(3, 7).v(4, 1).v(6, 1).bytes()).bytes());
-    await until(() => session.riichi?.engine);
+    rpc('old', 20403, P.W().s(1, P.W().v(1, claimWindow ? 4002 : 4001).v(3, 7).v(4, 1).v(6, 1).bytes()).bytes());
+    await until(() => session.riichi?.engine && delivered('old', 'NtfToPrepare'));
     const e = session.riichi.engine;
     const step = label => steps.push([label, e.humanPresent, e.humanClockState()]);
     rpc('old', 20018, P.W().v(1, R.RiichiMsg.EReqPrepare).v(3, Date.now()).s(100, new Uint8Array()).bytes());
     await until(() => e.humanClockState() && !e.humanClockState().running);
+    const request = (name, payload) => rpc('old', 20018, P.W().v(1, R.RiichiMsg['E' + name])
+      .v(3, Date.now()).s(100, R.encodeMsg(name, payload)).bytes());
+    let pon;
+    if (claimWindow) {
+      for (let i = 0; i < 120; i++) {
+        await until(() => Boolean(e._pending && e.humanClockState()));
+        const claim = e._expectedClaim;
+        if (claim?.actions.includes(R.PlayAction.Peng)) {
+          pon = { ...claim, cards: e.players[0].hand.filter(card => Math.floor(card / 10) === Math.floor(claim.card / 10)).slice(0, 2) };
+          break;
+        }
+        const id = e.humanClockState().id;
+        assert.equal(session.clientControl({ mjClockReady: id }, old), true);
+        now += 1;
+        if (claim) request('ReqQiangCard', { action: R.PlayAction.Guo });
+        else {
+          const actor = e.players[0];
+          const draw = e._expectedDraw;
+          assert.ok(draw, 'human decision must be actionable');
+          const card = actor.drawnTile ?? actor.hand.find(c => !draw.cantPlays.includes(Math.floor(c / 10) * 10));
+          request('ReqPlayCard', { action: R.PlayAction.Normal, card });
+        }
+        await until(() => e.humanClockState()?.id !== id);
+      }
+      assert.equal(pon?.cards.length, 2, 'fixed seed must reach real Pon window');
+      await until(() => delivered('old', 'NtfPlayCard', frame => frame.card === pon.card
+        && frame.userInfos.some(info => info.seat === 0 && info.canQiangActions.includes(R.PlayAction.Peng))));
+    }
     assert.equal(session.clientControl({ mjClockReady: e.humanClockState().id }, old), true);
     now += 600;
     step('before-disconnect');
@@ -139,7 +178,13 @@ async function reconnectClock() {
     session.clientControl({ mjClientId: 'trace-page' }, again);
     const [reply] = rpc('new', 20162);
     assert.equal(P.dict(reply)[2], 20163);
-    assert.ok(P.dict(P.dict(reply)[3])[100] instanceof Uint8Array);
+    const snapshot = P.dict(P.dict(reply)[3])[100];
+    assert.ok(snapshot instanceof Uint8Array);
+    if (pon) {
+      const scene = R.decodeMsg('Offline2OnlineGameScene', snapshot);
+      assert.ok(scene.canQiangActions.includes(R.PlayAction.Peng));
+      assert.equal(scene.currentPlayCard, pon.card);
+    }
     await until(() => controls.some(([label, event]) => label === 'new' && event.phase === 'end'));
     const [, marker] = controls.find(([label, event]) => label === 'new' && event.phase === 'end');
     const ack = { id: marker.id, counter: marker.counter };
@@ -151,7 +196,16 @@ async function reconnectClock() {
     assert.equal(session.ackClientSync(ack, again), false);
     step('resumed-on-ack');
     assert.equal(e.humanClockState().running, true);
-    stdout(JSON.stringify({ scenario: 'real-reconnect-20162', seed, wire, clock, controls, steps }));
+    if (pon) {
+      rpc('new', 20018, P.W().v(1, R.RiichiMsg.EReqQiangCard).v(3, Date.now())
+        .s(100, R.encodeMsg('ReqQiangCard', { action: R.PlayAction.Peng, otherCards: pon.cards })).bytes());
+      await until(() => e.players[0].melds.some(m => m.type === 'pon' && m.tiles.includes(pon.card))
+        && delivered('new', 'NtfQiangCardEnd', frame => frame.action === R.PlayAction.Peng && frame.seats.includes(0)));
+      step('pon-committed-once');
+      assert.equal(e.players[0].melds.filter(m => m.type === 'pon' && m.tiles.includes(pon.card)).length, 1);
+    }
+    stdout(JSON.stringify({ scenario: pon ? 'real-pon-reconnect-20162' : 'real-reconnect-20162',
+      seed, wire, clock, controls, steps }));
   } finally {
     session.destroy();
     Date.now = wallNow;
@@ -159,10 +213,12 @@ async function reconnectClock() {
     if (randomUUID) Object.defineProperty(crypto, 'randomUUID', randomUUID);
     else Reflect.deleteProperty(crypto, 'randomUUID');
     Reflect.deleteProperty(performance, 'now');
+    mock.timers.reset();
   }
 }
 if (args.includes('--clock-only')) {
   await reconnectClock();
+  await reconnectClock(11, true);
   await clockWindows();
 }
 else for (const [players, long] of scenarios) {
