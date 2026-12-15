@@ -2181,7 +2181,7 @@ var GameEngine = class {
     this._pending = null;
     const applied = {};
     for (const key of ["action", "card", "otherCards"]) if (payload?.[key] != null) applied[key] = payload[key];
-    const act = pending.kind === "claim" ? (applied.action === PlayAction.Guo ? "pass" : this.claimName(applied.action)) : "discard";
+    const act = pending.kind === "claim" ? (applied.action === PlayAction.Guo ? "pass" : this.claimName(applied.action)) : applied.action === PlayAction.BaBei ? "north" : "discard";
     const cards = [applied.card, ...(applied.otherCards || [])].filter((value) => value != null).map((value) => this.cardName(value)).join(" ");
     this.note("human", act + (cards ? " " + cards : "") + " time used " + (time.elapsedMs / 1000).toFixed(1) + "s time bank " + Math.round(player.timeBank * 10) / 10 + "s");
     this._record([pending.kind === "draw" ? "d" : "c", applied, player.timeBank]);

@@ -395,3 +395,23 @@ test('stopping a session after a prior settlement does not finish the match', as
   assert.equal(engine.matchOver, false);
   assert.deepEqual(finish, [], 'abandoning a table is not a scored match completion');
 });
+
+test('human North pull is labeled as North rather than discard in the decision log', async () => {
+  const lines = [];
+  const session = new RiichiSession({ players: 3, speed: 0, seed: 17,
+    log: (line) => lines.push(line), onFrame: () => {} });
+  const engine = session.ensureEngine();
+  await flush();
+  session.stop();
+  await flush();
+  engine.finished = false;
+  engine.handEnded = false;
+  const player = engine.players[0];
+  player.hand = [441];
+  player.drawnTile = 441;
+  engine.expectDraw(0, true, [PlayAction.BaBei]);
+  const decision = engine.waitHuman('draw');
+  assert.equal(engine.submitDraw({ action: PlayAction.BaBei, card: 441 }), Result.Succ);
+  assert.equal((await decision).action, PlayAction.BaBei);
+  assert.match(lines.join('\n'), /\[human\].*north N time used/);
+});
