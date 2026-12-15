@@ -100,3 +100,34 @@ test('property: open chi containing the ron tile never manufactures wait fu', as
       assert.equal(result.ten, 1000);
     } });
 });
+
+test('property: only a committed draw clears temporary furiten; riichi and river furiten survive either draw source', async () => {
+  await property({ seed: 0x71A05, samples: 100,
+    generate(random) {
+      const n = count(random);
+      return { n, seat: integer(random, n), mode: integer(random, 4), locked: random() < 0.5, river: random() < 0.5 };
+    },
+    shrink: (s) => s.seat ? [{ ...s, seat: 0 }] : [],
+    async check({ n, seat, mode, locked, river }) {
+      const { engine } = engineFixture({ players: n });
+      const p = engine.players[seat];
+      p.riichiFuriten = locked;
+      p.tempFuriten = true;
+      p.waits = [41, 45];
+      p.discardKinds = new Set([river ? 45 : 46]);
+      engine.wall = mode === 2 ? [] : [221];
+      engine.remain = engine.wall.length;
+      engine.replacements = mode === 3 ? [] : [222];
+      let exhausted = 0;
+      engine.exhaustiveDraw = async () => { exhausted++; };
+      engine.awaitTurn = async () => {};
+      if (mode === 0) {
+        await engine.turnDraw(seat);
+      } else {
+        assert.equal(await engine.drawReplacement(seat), mode === 1);
+      }
+      assert.equal(exhausted, Number(mode >= 2));
+      assert.equal(p.hand.length, Number(mode < 2));
+      assert.deepEqual(engine.furitenTypes(p), [...(locked ? [0] : []), ...(mode >= 2 ? [1] : []), ...(river ? [2] : [])]);
+    } });
+});

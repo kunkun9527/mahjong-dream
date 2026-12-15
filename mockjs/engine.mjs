@@ -489,11 +489,11 @@ var GameEngine = class {
   // Rinshan draw (after a kan)
   async drawReplacement(seat) {
     const p = this.players[seat];
-    p.tempFuriten = false;
     if (!this.replacements.length || this.remain <= 0) {
       await this.exhaustiveDraw();
       return false;
     }
+    p.tempFuriten = false;
     const tile = this.replacements.pop();
     this.wall.pop();
     this.remain = this.wall.length;
