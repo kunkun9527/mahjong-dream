@@ -129,3 +129,18 @@ test('diagnostics identify 20018 by its protocol channel even without a captured
   assert.equal(logged.name, 'kGameServerLogicData');
   assert.deepEqual(logged.replies, []);
 });
+
+test('shop RPC validation preserves the explicit failure reply without dispatching a refresh', t => {
+  const session = mock.createSession();
+  const before = mock.userdata.serialize();
+  const original = P.parse, raw = new Uint8Array();
+  t.mock.method(P, 'parse', input => input === raw ? [[2, 0, 100502], [3, 0, 0], [11, 0, 23]] : original(input));
+  const replies = mock.dispatch(session, raw);
+  assert.equal(replies.length, 1);
+  const frame = P.dict(replies[0]);
+  assert.equal(frame[2], 100503);
+  assert.equal(frame[11], 23);
+  assert.equal(P.get(frame[3], 1), 1);
+  assert.equal(frame[24], undefined);
+  assert.deepEqual(mock.userdata.serialize(), before);
+});

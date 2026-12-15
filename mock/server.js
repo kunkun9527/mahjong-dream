@@ -1652,19 +1652,25 @@
       console.warn('[mock] unparseable frame %dB: %s', raw.length, e.message);
       return [];
     }
-    var d = {};
+    var d = {}, invalidPayload = false;
     for (var i = 0; i < fields.length; i++) {
       var field = fields[i], key = field[0];
       // The schema-free codec also returns wide integers. Only unambiguous,
       // representable routing values can enter the handler and JSON diagnostic paths.
       if (key === 2 || key === 11) {
         if (d[key] !== undefined || field[1] !== 0 || !Number.isSafeInteger(field[2]) || field[2] < 0) return [];
-      } else if (key === 3 && (d[key] !== undefined || field[1] !== 2)) return [];
+      } else if (key === 3 && (d[key] !== undefined || field[1] !== 2)) invalidPayload = true;
       d[key] = field[2];
     }
     var mid = d[2];
     if (!mid || mid >= Number.MAX_SAFE_INTEGER) return [];
     var seq = d[11] || 0;
+    if (invalidPayload) {
+      // A correctly addressed shop RPC must fail explicitly. Never dispatch an
+      // invalid payload as an empty (and therefore valid) refresh request.
+      if (mid === 100500 || mid === 100502) return [sess.wrap(mid + 1, P.W().v(1, 1).bytes(), seq, 1, null)];
+      return [];
+    }
     var payload = (d[3] instanceof Uint8Array) ? d[3] : new Uint8Array(0);
     if (d[29] instanceof Uint8Array) sess.version = P.fromUtf8(d[29]);
     sess.lastSeq = seq;
