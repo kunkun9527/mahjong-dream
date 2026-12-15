@@ -66,3 +66,20 @@ test('old undelivered notifications after a disconnect consume no sequence numbe
   assert.deepEqual(oldReceived, []);
   assert.deepEqual(received.map((frame) => frame[27]), [1]);
 });
+
+test('a late close from a lobby socket cannot replace a suspended match before reconnect', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const playing = new mock.FakeWebSocket('ws://local/ws');
+  const lobby = new mock.FakeWebSocket('ws://local/ws');
+  const session = playing._session;
+  t.after(() => { session.destroy(); lobby._session.destroy(); });
+  t.mock.timers.tick(1);
+  session.tableId = 1;
+  session.riichi = { matchOver: false, stop() {}, engine: { setHumanPresent() {} } };
+  lobby.close();
+  playing.close();
+  t.mock.timers.tick(1);
+  const resumed = new mock.FakeWebSocket('ws://local/ws');
+  assert.equal(resumed._session, session, 'the disconnected active match is still eligible for recovery');
+  t.mock.timers.tick(1);
+});

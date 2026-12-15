@@ -1843,9 +1843,16 @@
       this.readyState = CLOSING;
       setTimeout(function () {
         self.readyState = CLOSED;
-        // Do not destroy the session: keep the riichi engine for reuse on client reconnect (to avoid interrupting the match)
-        _lastSession = self._session;
-        self._session.suspend();
+        if (self._session.socket === self) {
+          // A lobby connection has no match to preserve. Its delayed close must not evict
+          // a disconnected table, including a table awaiting settlement or recovery.
+          if (self._session.riichi && (!_lastSession || !_lastSession.liveMatch())) {
+            _lastSession = self._session;
+            self._session.suspend();
+          } else {
+            self._session.destroy();
+          }
+        }
         self._emit('close', {
           type: 'close', code: code || 1000, reason: reason || '',
           wasClean: true, target: self
