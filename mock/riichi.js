@@ -20805,6 +20805,7 @@
       this.stopped = false;
       this.matchOver = false;
       this.paipuHands = [];
+      this.paipuFailed = false;
     }
     /** A new connection has not yet synced its auto-action toggles and must not inherit the old page's authorization; this does not change saves or timers. */
     resetClientSettings() {
@@ -20819,6 +20820,7 @@
         this.log("[riichi] Unknown event number " + ev);
         return;
       }
+      const recordable = ev >= RiichiMsg.ENtfToPrepare && ev <= RiichiMsg.ENtfGameStop;
       let bytes;
       if (this.opts.debug && ev === RiichiMsg.ENtfQiangCard) {
         this.log(`[claim] -> NtfQiangCard seat=${payload?.seat} action=${claimText(payload?.action)} other=${JSON.stringify(payload?.otherCards || [])}`);
@@ -20832,19 +20834,25 @@
       try {
         bytes = encodeMsg(name, payload);
       } catch (e) {
+        if (recordable) this.discardPaipu();
         this.log("[riichi] Encode failed " + name + ": " + e.message);
         return;
       }
-      if (ev >= RiichiMsg.ENtfToPrepare && ev <= RiichiMsg.ENtfGameStop) {
-        let record = bytes;
+      if (recordable && !this.paipuFailed) {
         try {
-          if (full) record = encodeMsg(name, full);
+          this.recordPaipu(ev, full ? encodeMsg(name, full) : bytes);
         } catch (e) {
+          this.discardPaipu();
           this.log("[paipu] Encode failed " + name + ": " + e.message);
         }
-        this.recordPaipu(ev, record);
       }
       this.onFrame(ev, bytes);
+    }
+    // An incomplete match cannot be made whole by a later frame. Never
+    // substitute a masked view for a recording or drop the live connection.
+    discardPaipu() {
+      this.paipuHands.length = 0;
+      this.paipuFailed = true;
     }
     recordPaipu(ev, bytes) {
       if (ev === RiichiMsg.ENtfToPrepare || !this.paipuHands.length) this.paipuHands.push([]);
