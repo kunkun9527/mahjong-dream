@@ -322,3 +322,35 @@ test('the snapshot must wait for the original Unity to exit the Reload state; ba
   app.bridge.synchronize({ phase: 'start', id: 'stale', reload: false }, ws);
   assert.equal(app.bridge.status().recovery, null);
 });
+
+for (const mode of ['browser', 'node']) {
+  test(mode + ' recovery can acknowledge an obsolete cut before the next pending turn reaches Unity', async () => {
+    const app = page(mode);
+    const { imports: { mj } } = await app.load();
+    const sent = [], ws = { readyState: 1, send: value => sent.push(JSON.parse(value)) };
+    app.bridge.connect(ws);
+    const mark = (phase, id, counter) => app.bridge.synchronize({ phase, id, counter, reload: id === 'scene' }, ws);
+    const paint = () => { app.paint(); app.paint(); };
+    mark('start', 'scene'); mark('end', 'scene', 166);
+    // The opponent discarded after delivery. The next decision's HUD cannot exist until the tail is sent.
+    const clock = { id: 15, baseMs: 5000, extraMs: 16374, running: false };
+    app.engine(clock); app.bridge.accept(clock);
+    mj.sync(5, 0); mj.sync(3, 7); mj.sync(6, 0);
+    mj.sync(1, 166); mj.sync(2, 1);
+    mark('tail', 'scene', 165); mark('tail', 'stale', 166);
+    mj.sync(4, 7); paint();
+    assert.deepEqual(sent, [], 'stale id / counter must not unlock the HUD check');
+    mj.sync(2, 0); mark('tail', 'scene', 166); paint();
+    assert.deepEqual(sent, [], 'still requires an idle render queue');
+    mj.sync(2, 1); paint();
+    assert.deepEqual(sent, [{ mjSyncAck: { id: 'scene', counter: 166 } }]);
+    assert.equal(app.bridge.current().running, false);
+    mark('start', 'new'); mark('end', 'new', 169);
+    mj.sync(1, 169); mj.sync(2, 1); paint();
+    assert.equal(sent.length, 1, 'the final batch still needs a playable hand');
+    mj.sync(7, 47); paint();
+    assert.deepEqual(sent.at(-1), { mjSyncAck: { id: 'new', counter: 169 } });
+    mark('complete', 'new'); paint();
+    assert.deepEqual(sent.at(-1), { mjClockReady: 15 });
+  });
+}

@@ -1014,7 +1014,10 @@
           sess.handFrames.push([ev, bytes]);
           // Replay in progress: new frames are only enqueued, and replayHand catches up with them in index order,
           // so historical frames and new frames do not interleave and scramble the client's match.
-          if (sess.replaying) return;
+          if (sess.replaying) {
+            notifyReplayTail(sess);
+            return;
+          }
         }
         sess.push(20018, encodeKRiichi(ev, bytes), 1, null, isRsp ? (sess._reqSeq || 0) : null);
       }
@@ -1162,6 +1165,20 @@
     stampLog("[resync] sync gate released: " + JSON.stringify({ present: !!sess.riichi?.engine?.humanPresent }));
   }
 
+  // An AI turn can finish while Unity is consuming the last batch. The next
+  // decision's HUD is in the *unsent* tail and cannot be required to ACK that
+  // batch. Only the host can certify this; ackClientSync still requires a
+  // second, up-to-date batch before it can release the clock.
+  function notifyReplayTail(sess) {
+    var sync = sess._clientSync;
+    if (!sync || !sync.end || sync.tailNotified || sync.socket !== sess.socket ||
+        !sync.socket || sync.socket.readyState !== OPEN || !sync.socket._sync ||
+        (sync.frames === sess.handFrames && sync.index === sess.handFrames.length)) return;
+    sync.tailNotified = true;
+    sync.socket._sync({ phase: 'tail', id: sync.id, counter: sync.counter });
+    stampLog('[resync] new frames waiting behind delivered batch counter=' + sync.counter);
+  }
+
   function replayHand(sess, from) {
     var syncSocket = sess.socket;
     var frames = sess.handFrames || [];
@@ -1172,6 +1189,7 @@
       sync.end = true;
       stampLog('[resync] replay delivered, waiting for client to finish id=' + sync.id + ' counter=' + sync.counter);
       if (syncSocket._sync) syncSocket._sync({ phase: 'end', id: sync.id, counter: sync.counter });
+      notifyReplayTail(sess);
     }
 
     // Whether this hand has been dealt. If dealt, skip NtfToPrepare: the client would reply

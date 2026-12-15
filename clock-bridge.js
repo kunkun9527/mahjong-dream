@@ -46,7 +46,7 @@
   function canConfirm(state) {
     return recovery === state && socket && socket.readyState === 1 && !document.hidden &&
       state.end && state.consumed.has(state.counter) && idle && reloadPending === 0 &&
-      (!current() || playable?.id === current().id) &&
+      (state.tail || !current() || playable?.id === current().id) &&
       (!state.reload || state.reloadDone);
   }
   function confirmWhenPainted() {
@@ -76,6 +76,11 @@
     } else if (recovery && message.id === recovery.id && message.phase === 'end') {
       if (!Number.isSafeInteger(message.counter) || message.counter < 1 || message.counter > 0xffffffff) return;
       recovery.end = true; recovery.counter = message.counter;
+      confirmWhenPainted();
+    } else if (recovery && message.id === recovery.id && message.phase === 'tail') {
+      // Acknowledge only this obsolete prefix, never the next playable window.
+      if (!recovery.end || recovery.counter !== message.counter) return;
+      recovery.tail = true;
       confirmWhenPainted();
     } else if (recovery && message.id === recovery.id && message.phase === 'complete') {
       recovery = null;

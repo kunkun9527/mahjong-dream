@@ -121,7 +121,11 @@ test('riichi same-process reconnect: 20163.f100 carries the current position sna
   assert.equal(replayMarker.counter, ws3.frames.at(-1)[27], 'the confirmation is anchored to the final frame f27 actually delivered');
   assert.equal(session.ackClientSync({ id: replayMarker.id, counter: replayMarker.counter }, ws2), false);
   // Engine activity can append frames while Unity consumes the replay. Catch up again, never silently skip them.
-  session.handFrames.push(session.handFrames.at(-1));
+  const last = session.handFrames.at(-1);
+  session.riichi.onFrame(...last);
+  session.riichi.onFrame(...last);
+  assert.deepEqual(ws3.controls.filter(control => control.phase === 'tail'),
+    [{ phase: 'tail', id: replayMarker.id, counter: replayMarker.counter }]);
   assert.equal(session.ackClientSync(replayMarker, ws3), false);
   assert.equal(engine.humanPresent, false);
   await until(() => ws3.controls.filter((message) => message.phase === 'end').length === 2);
