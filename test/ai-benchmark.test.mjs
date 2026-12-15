@@ -83,3 +83,13 @@ test('benchmark: count double ron per winner but once for the loser, exclude clo
   assert.equal(tally[2].open, 1);
   assert.equal(tally[2].points, 2000);
 });
+
+test('benchmark: only the old styled seat sees the baseline roster, new and neutral seats are isolated', async () => {
+  const { parseLabel, seatStyle } = await import('../tools/ai_benchmark.mjs');
+  const getOld = id => ({ style: { id, source: 'prior' } });
+  assert.deepEqual(seatStyle(parseLabel('old:npc:advanced'), 2, getOld), { id: 2, source: 'prior' });
+  assert.equal(seatStyle(parseLabel('npc:advanced'), 2, getOld), npcById(2).style);
+  assert.equal(seatStyle(parseLabel('old:advanced'), 2, getOld), null);
+  assert.throws(() => seatStyle(parseLabel('old:npc:advanced'), 2, null));
+  assert.throws(() => parseLabel('npc:old:advanced'));
+});

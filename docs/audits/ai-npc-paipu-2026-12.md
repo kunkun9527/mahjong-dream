@@ -56,3 +56,17 @@ for round in 0 1 2; do
   done
 done
 ```
+
+### 1.1 首轮后另立的诊断，不回填首轮
+
+预登记第 7 组四麻风格对中性得失区间为负；这不是新风格对旧风格的直接比较。为检查是否有证据表明本版相对原有角色退步，**不改任何策略、风格参数或首轮结论**，另定独立配对：相同角色号、同档、同座，旧侧使用 51f1ae5 的决策及名册，新侧用本版两者，统计二者合并效果而非仅名册的边际效果。三四麻分别低 18001–18038、中 19001–19038、高 20001–20038；两轮 19 人，38 个种子，各 228 场。采用相同种子聚类置信区间，估计能识别约 0.45 个配对标准差的效应，不能证明小损失不存在。不得把此追加诊断当作扩大首轮样本。复现：
+
+```bash
+for p in 3 4; do
+  start=18001
+  for label in basic intermediate advanced; do
+    node tools/ai_benchmark.mjs "npc:$label" "old:npc:$label" 38 "$p" east "$start" --baseline=../r2-base --out=../r2-addon --tag="$label"
+    start=$((start+1000))
+  done
+done
+```

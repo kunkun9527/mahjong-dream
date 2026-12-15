@@ -1,6 +1,6 @@
 // AI difficulty head-to-head benchmark: for each seed, enumerate the balanced seat layouts of the two label groups (4-player 2:2; 3-player 2:1 and 1:2).
 //   Usage: node tools/ai_benchmark.mjs [A=intermediate] [B=basic] [seed count=40] [players=4] [east|hanchan] [starting seed=1000] [options]
-//   A / B are "labels": `level` (basic|intermediate|advanced) `npc:level` (balanced roster) or `old:level`. Statistics are merged by label, not by level name.
+//   A / B are "labels": `level` (basic|intermediate|advanced) `npc:level` (balanced roster) `old:level` or `old:npc:level` (baseline policy and roster). Statistics are merged by label, not by level name.
 //   `old:level` means that seat uses the decisions of the old mockjs in the --baseline directory (the old engine's aiTurn/aiClaim, applied to the same position),
 //   so new and old versions can play the same deal; an error is raised when --baseline is missing. A and B labels must not be identical.
 //   `--baseline=DIR`  root of an old worktree (e.g. 502b376 created by git worktree add)
@@ -34,8 +34,9 @@ const tag = flags.tag || 'bench';
 
 function parseLabel(label) {
   const old = label.startsWith('old:');
-  const styled = label.startsWith('npc:');
-  const level = old || styled ? label.slice(4) : label;
+  const policy = old ? label.slice(4) : label;
+  const styled = policy.startsWith('npc:');
+  const level = styled ? policy.slice(4) : policy;
   if (!LEVELS.includes(level)) throw new Error(`unknown level ${label}`);
   return { label, level, old, styled };
 }
@@ -133,10 +134,19 @@ function timingSummary(t) {
 
 // ---------- Games ----------
 let OldEngine = null;
-async function loadBaseline() {
+let oldNpcById = null;
+function seatStyle(spec, id, priorRoster = oldNpcById) {
+  if (!spec.styled) return null;
+  return (spec.old ? priorRoster : npcById)(id).style;
+}
+async function loadBaseline(needRoster) {
   if (!flags.baseline) throw new Error('old: labels require --baseline=<old repo root>');
   const mod = await import(pathToFileURL(path.resolve(flags.baseline, 'mockjs/engine.mjs')).href);
   OldEngine = mod.GameEngine;
+  if (needRoster) {
+    const roster = await import(pathToFileURL(path.resolve(flags.baseline, 'mockjs/npc_roster.mjs')).href);
+    oldNpcById = roster.npcById;
+  }
 }
 
 function seatLayouts(n) {
@@ -173,7 +183,7 @@ async function playOne(seed, rot, specs, timings) {
     matchLength: length,
     autoHuman: true,
     aiLevels: specs.map((s) => s.level),
-    aiStyles: tally.map((t) => t.npc ? npcById(t.npc).style : null),
+    aiStyles: tally.map((t, seat) => seatStyle(specs[seat], t.npc)),
     emit: (type, payload) => {
       if (type !== RiichiMsg.ENtfGameStop) return;
       addHand(tally, payload);
@@ -215,7 +225,7 @@ async function runGames() {
   const specA = parseLabel(labelA);
   const specB = parseLabel(labelB);
   if (specA.label === specB.label) throw new Error('A and B labels are the same and cannot be told apart; use the old: prefix for the old version');
-  if (specA.old || specB.old) await loadBaseline();
+  if (specA.old || specB.old) await loadBaseline([specA, specB].some(s => s.old && s.styled));
   const timings = { [specA.label]: newTiming(), [specB.label]: newTiming() };
   const games = [];
   const start0 = players === 3 ? 35000 : 25000;
@@ -371,4 +381,4 @@ console.log(`raw results: ${writeRaw(raw, samples, out)}.{json,csv}`);
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) await main();
-export { seatLayouts, ratioStat, pairedStat, routeAiMethods, stylePairs, rosterId, addHand };
+export { parseLabel, seatStyle, seatLayouts, ratioStat, pairedStat, routeAiMethods, stylePairs, rosterId, addHand };
