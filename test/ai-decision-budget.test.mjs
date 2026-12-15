@@ -246,14 +246,16 @@ test('sanma advanced: north is kept when it is a required kokushi tile or the on
 
 // Install the hidden-field trap before the first evaluation: opponents' hand / draw / tenpai, the wall / rinshan / ura dora.
 function installTraps(engine, seat) {
+  const reads = [];
   const deny = (object, key) => Object.defineProperty(object, key, {
-    get() { assert.fail(`AI read hidden field ${key}`); },
+    get() { reads.push(key); assert.fail(`AI read hidden field ${key}`); },
   });
   for (const q of engine.players) {
     if (q.seat === seat) continue;
     for (const key of ['hand', 'drawnTile', 'waits', 'waitTiles', 'shanten']) deny(q, key);
   }
-  for (const key of ['wall', 'replacements', 'uraIndicators']) deny(engine, key);
+  for (const key of ['wall', 'deadWall', 'wallRecord', 'replacements', 'uraIndicators']) deny(engine, key);
+  return reads;
 }
 
 test('hidden information: traps are installed before the first evaluation; none are read in riichi, call, or budget-exhausted cases', () => {
@@ -262,7 +264,7 @@ test('hidden information: traps are installed before the first evaluation; none 
   const a = makeEngine([makePlayer(0, riichiHand), makePlayer(1), makePlayer(2), makePlayer(3)]);
   a.doraIndicators = [tileId(2, 4, 4)];
   discard(a, 1, 41);
-  installTraps(a, 0);
+  const aReads = installTraps(a, 0);
   const turn = a.aiTurn(0, true, [PlayAction.Normal, PlayAction.Riichi]);
   assert.equal(turn.action, PlayAction.Riichi);
   assert.equal(kindOfId(turn.card), 45);
@@ -277,7 +279,7 @@ test('hidden information: traps are installed before the first evaluation; none 
   b.doraIndicators = [tileId(4, 6, 4)];
   const zhong = tileId(4, 7, 4);
   b.players[0].discards.push(zhong);
-  installTraps(b, 1);
+  const bReads = installTraps(b, 1);
   const can = [PlayAction.MingGang, PlayAction.Peng, PlayAction.Guo];
   const claim = b.aiClaim(1, 0, zhong, can);
   assert.deepEqual(b.aiClaim(1, 0, zhong, can), claim);
@@ -287,11 +289,13 @@ test('hidden information: traps are installed before the first evaluation; none 
   const hand = makeTiles([[1, [1, 2, 3, 4, 6]], [2, [2, 3, 5, 7, 8]], [3, [3, 4, 5, 9]]]);
   const c = makeEngine([makePlayer(0, hand), makePlayer(1), makePlayer(2), makePlayer(3)]);
   discard(c, 1, 18, { riichi: true });
-  installTraps(c, 0);
+  const cReads = installTraps(c, 0);
   const exhausted = () => chooseDiscardByPolicy(c, 0, { level: 'advanced', budget: createDecisionBudget({ calc: 0, work: 0 }) });
   const first = exhausted();
   assert.equal(first.budget.exhausted, true);
   assert.equal(exhausted().discardId, first.discardId);
+  // A policy may catch an evaluation error and fold/pass; a swallowed read still fails the boundary test.
+  assert.deepEqual([...aReads, ...bReads, ...cReads], []);
 });
 
 test('riichi valuation: a red five already in a public river cannot price the remaining normal fives', () => {
