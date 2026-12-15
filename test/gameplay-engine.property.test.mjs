@@ -110,3 +110,105 @@ test('property: passed ron persists until a draw or the whole riichi hand ends',
     }
   });
 });
+
+test('property: chi rejects mandatory kuikae, and a legal claim bans the exact forbidden discard', async () => {
+  await property({
+    seed: 0x6027e108, samples: 84,
+    generate: random => ({ suit: random() < 0.5 ? 1 : 2, rank: 1 + Math.floor(random() * 6), spare: random() < 0.5 }),
+    shrink: sample => sample.rank > 1 ? [{ ...sample, rank: 1 }] : [],
+    check: async ({ suit, rank, spare }) => {
+      const { engine } = engineFixture({});
+      const card = suit * 100 + 10 * rank + 1;
+      const used = [card + 10, card + 20];
+      const p = engine.players[0];
+      p.hand = [...used, card + 30, spare ? 441 : card + 31];
+      p.melds = [
+        { type: 'chi', from: 1, tiles: [311, 321, 331] },
+        { type: 'chi', from: 1, tiles: [341, 351, 361] },
+        { type: 'pon', from: 2, tiles: [451, 452, 453] }
+      ];
+      const donor = engine.players[3];
+      donor.discards = [card];
+      engine.lastDiscard = { seat: 3, card };
+      const before = structuredClone(engine.players);
+      assert.equal(engine.claimActions(0, 3, card).includes(A.Chi), spare);
+      engine.awaitTurn = async () => {};
+      const result = await engine.executeClaim(0, A.Chi, card, 3, used);
+      if (!spare) {
+        assert.notEqual(result, R.Succ);
+        assert.deepEqual(engine.players, before);
+      } else {
+        assert.equal(result, R.Succ);
+        assert.deepEqual(engine._expectedDraw.cantPlays, [card + 29]);
+        assert.equal(engine.validateTurnPayload({ action: A.Normal, card: card + 30 }), R.Fail_CardInCantPlays);
+        assert.equal(engine.validateTurnPayload({ action: A.Normal, card: 441 }), R.Succ);
+      }
+    }
+  });
+});
+
+test('property: robbing a North pull or a kan commits just the exact robbed tile, never the meld/dora', async () => {
+  await property({
+    seed: 0xa5271203, samples: 54,
+    generate: random => ({ kind: ['babei', 'ankan', 'kakan'][Math.floor(random() * 3)], copy: 1 + Math.floor(random() * 4), winner: random() < 0.5 ? 1 : 2 }),
+    shrink: sample => sample.copy > 1 ? [{ ...sample, copy: 1 }] : [],
+    check: async ({ kind, copy, winner }) => {
+      const { engine, frames } = engineFixture({ players: kind === 'babei' ? 3 : 4 });
+      const donor = engine.players[0];
+      const p = engine.players[winner];
+      const base = kind === 'babei' ? 440 : kind === 'ankan' ? 110 : 250;
+      const card = base + copy;
+      p.hand = kind === 'babei' ? [111, 191, 211, 291, 311, 391, 411, 421, 431, 451, 461, 471, 112]
+        : kind === 'ankan' ? [191, 192, 211, 291, 311, 391, 411, 421, 431, 441, 451, 461, 471]
+          : [111, 121, 131, 141, 151, 161, 311, 321, 331, 231, 241, 451, 452];
+      donor.hand = kind === 'ankan' ? [111, 112, 113, 114] : [card, 281];
+      if (kind === 'kakan') donor.melds = [{ type: 'pon', from: 3, tiles: [251, 252, 253, 254].filter(id => id !== card) }];
+      engine.updateWaits(p);
+      engine.finishHand = async () => {};
+      const before = structuredClone(donor);
+      if (kind === 'babei') await engine.doBaBei(0, card);
+      else await engine.doKan(0, card, kind);
+      const stop = frames.find(frame => frame.event === RiichiMsg.ENtfGameStop);
+      assert.deepEqual(stop?.payload.huSeats, [winner]);
+      assert.equal(stop.payload.huCard, card);
+      assert.deepEqual(donor.hand, before.hand.filter(id => id !== card));
+      assert.deepEqual(donor.melds, before.melds);
+      assert.equal(engine.kanCount, 0);
+      assert.deepEqual(engine.doraIndicators, []);
+    }
+  });
+});
+
+test('property: a matching late timeout receipt is idempotent and never applies an alternate move', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  await property({
+    seed: 0x81b7f241, samples: 64,
+    generate: random => ({ draw: random() < 0.5, repeats: 1 + Math.floor(random() * 9), rank: 1 + Math.floor(random() * 9) }),
+    shrink: sample => sample.repeats > 1 ? [{ ...sample, repeats: 1 }] : [],
+    check: async ({ draw, repeats, rank }) => {
+      const monotonic = t.mock.method(performance, 'now', () => Date.now() - 100_000);
+      try {
+        const { engine } = engineFixture({});
+        const p = engine.players[0];
+        const card = 200 + rank * 10 + 1;
+        p.hand = [card, 441];
+        p.drawnTile = card;
+        const kind = draw ? 'draw' : 'claim';
+        const submit = draw ? engine.submitDraw.bind(engine) : engine.submitClaim.bind(engine);
+        if (draw) engine.expectDraw(0, true, [A.Normal]);
+        else engine.expectClaim(0, 1, card, [A.Guo, A.Peng]);
+        const awaiting = engine.waitHuman(kind);
+        t.mock.timers.tick(Math.ceil(engine.humanTime().timeoutMs));
+        const result = await awaiting;
+        assert.equal(result.action, draw ? A.Normal : A.Guo);
+        const before = { p: structuredClone(p), log: engine.matchRecord() };
+        for (let i = 0; i < repeats; i++) {
+          assert.equal(submit(result), R.Succ);
+          assert.notEqual(submit(draw ? { action: A.Normal, card: 441 } : { action: A.Peng, otherCards: [] }), R.Succ);
+        }
+        assert.deepEqual(p, before.p);
+        assert.deepEqual(engine.matchRecord(), before.log);
+      } finally { monotonic.mock.restore(); }
+    }
+  });
+});
