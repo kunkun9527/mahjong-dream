@@ -59,7 +59,7 @@ Prefer to play without a browser tab pointing at a website? Run the game locally
 3. Double-click **`start-game.bat`**. It installs what it needs, starts the game at `http://127.0.0.1:8765/` and opens Edge or Chrome.
 4. Close the black command window to stop the game.
 
-The offline version saves to `userdata/profile.json`; copy that file to back it up. Use the Save Editor's Export and Import to move a save between the browser and offline versions.
+For a complete backup, stop the server and copy the entire `userdata/` folder. `profile.json` does not include the separate game records under `paipu/`. Finish any active game before upgrading: changes to scoring and AI decisions can change the replay of a partially played game. Use the Save Editor's Export and Import to move a save between the browser and offline versions.
 
 Every launch also writes a timestamped log to `logs/game-<time>.log` (live actions, clock settlements/timeouts, reconnects, win settlement, request outcomes and errors; successful keepalives are omitted), which is what to attach when reporting a stuck or misbehaving hand. The game server process writes the file itself, so the log keeps growing even if the console window is paused or selected.
 
@@ -73,6 +73,8 @@ start-game.bat --players=3 --length=east
 ### Settlement animation demo
 
 Want to see a specific win animation without waiting for it? Double-click **`demo-settlement.bat`** and pick Mangan, Haneman, Baiman, Sanbaiman, Yakuman or all of them in turn (or run `demo-settlement.bat baiman`). It opens a separate browser window with a throw-away profile, starts a 4-player match by itself and lets the AI play your seat; every win is then settled as the chosen level so its full animation plays. The match never ends: close the window to stop. The scores and yaku list are a canned example and do not match the hand on screen. Your save is never touched. Needs Node.js 22 and Edge or Chrome.
+
+A blocked browser game-record database does not prevent play, but new game logs then live only in that tab. If a different tab has changed the save, export anything you need and reload before continuing. Imports with invalid game records are rejected; omitting the records preserves existing logs, while an explicit empty list clears them.
 
 ## Diagnostic Logs
 

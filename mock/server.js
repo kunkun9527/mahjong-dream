@@ -1087,8 +1087,8 @@
       stampLog('  [resync] match in progress, returning TableInfo, ' + (cut >= 0
         ? 'with position snapshot, only resending newer frames' : 'preparing to replay this match ' + sess.handFrames.length + ' frames'));
       // After 20163 the official server actively pushes NtfPrepare/NtfGameStart to resync the match.
-      // We have no "arbitrary position snapshot", so we use an equivalent: replay all notification frames of this hand from NtfToPrepare onward in order,
-      // and the client walks through them to reach the current position itself.
+      // A position snapshot covers the prefix when available; otherwise replay this hand's notifications
+      // in order after the real table-entry handshake (a dealt hand skips NtfToPrepare).
       // Frames produced by AI draws/discards during the disconnect are also in the cache (onFrame bookkeeping and push are independent), and are filled in too.
       //
       // Live pushes must be suspended [immediately] here: they cannot wait until replayHand actually starts. During this interval,

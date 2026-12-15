@@ -150,7 +150,7 @@ start-game.bat --players=3 --length=hanchan
 
 会话层（`mockjs/browser_entry.mjs`）默认保留 `[client] <-` / `[claim] <-`（客户端请求与返回码）、`[reload]`（重连快照）、`[riichi]`（新对局、重演摘要、异常栈）。重复的 `[claim] ->` 和 `[game] ->` 协议通知仅调试输出；`[clock-request]` 仅失败或调试时输出完整计时上下文。外层 `[request]` 保留普通、未支持、异常请求结果，不写完整载荷；成功的 `20019` 心跳默认不记。Node 后端以 `MJ_DEBUG=1` 启用细节；静态后端及前端页面以 `?mjDebug=1` 启用。断线重连还有一组恢复计时：`[mock] reconnect: session taken over` 记录接管与暂停下推，`[resync]` 记录收到 `20162` 距 WS 恢复的耗时、重放起止帧数、重放耗时及等待同步 10 秒后的断线重试（保持冻结，不解除同步门禁），用来判断客户端等在哪一步。排查“按钮点了没反应”这类问题时，按 `[discard]` 里的可鸣列表、`[claim] open call window`、`[claim] <- ReqQiangCard ... -> 返回码`、`[claim] -> NtfQiangCardEnd` 的顺序对照，就能判断是客户端没发包、服务端拒包，还是服务端没收尾窗口；排查“AI 打得怪”时看 `[ai]` 那一巡的 EV 与风险项。
 
-重连期间客户端会自己锁住界面等重放，所以页面上没有可点的东西。`offline-patch.js` 为此加了一个覆盖层横幅（`#mj-reconnect`，`pointer-events: none`，不拦截点击）：socket 断开时显示“Connection lost, reconnecting…”并计时，重连后改显示“Reconnected, restoring match…”，等服务端重放突发（连续 ≥3 帧后静默 900ms）自动收起；没有重放帧时 4 秒后收起。断线超过 20 秒时仍显示重试提示，不假装已经恢复。调试时可用 `__mjmock.reconnect.show()/hide()` 手动触发。横幅提供“Export diagnostics”按钮，正常运行时也可在开发者控制台执行 `__mjmock.exportLogs()`。Node 的 `/api/diagnostics` 导出服务端最近 5000 行，并接收同源、有限大小的前端日志批次；静态宿主保留有界页内历史（sessionStorage 最近 1000 行）。两宿主捕获前端 error/unhandledrejection；默认只持久化项目关键标签及未知警告/错误，Unity/SDK 普通进度与已知 FS.syncfs 并发性能提示留在 DevTools，不写诊断文件，页面 `?mjDebug=1` 可恢复这些细节。外网拦截明细也仅调试输出，拦截本身不变。Node 导出不重复附加已在服务端落盘的页面行，尚未上传的异常仍会附加。日志只留本地，不序列化任意对象、完整存档或网络载荷。
+重连期间客户端会自己锁住界面等重放，所以页面上没有可点的东西。`offline-patch.js` 为此加了一个覆盖层横幅（`#mj-reconnect`，`pointer-events: none`，不拦截点击）：socket 断开时显示“Connection lost, reconnecting…”并计时，重连后改显示“Reconnected, restoring match…”，正在同步时必须等服务端 complete 才收起。连续 ≥3 帧后静默 900ms 或没有重放帧时 4 秒的兜底只作用于没有活跃恢复门禁的横幅，不能启动真人时钟。断线超过 20 秒时仍显示重试提示，不假装已经恢复。调试时可用 `__mjmock.reconnect.show()/hide()` 手动触发。横幅提供“Export diagnostics”按钮，正常运行时也可在开发者控制台执行 `__mjmock.exportLogs()`。Node 的 `/api/diagnostics` 导出服务端最近 5000 行，并接收同源、有限大小的前端日志批次；静态宿主保留有界页内历史（sessionStorage 最近 1000 行）。两宿主捕获前端 error/unhandledrejection；默认只持久化项目关键标签及未知警告/错误，Unity/SDK 普通进度与已知 FS.syncfs 并发性能提示留在 DevTools，不写诊断文件，页面 `?mjDebug=1` 可恢复这些细节。外网拦截明细也仅调试输出，拦截本身不变。Node 导出不重复附加已在服务端落盘的页面行，尚未上传的异常仍会附加。日志只留本地，不序列化任意对象、完整存档或网络载荷。
 
 ## 5. HTTP 静态资源服务
 
@@ -164,7 +164,7 @@ start-game.bat --players=3 --length=hanchan
 
 - `/` 映射到 `/index.html`；
 - 静态文件仅接受 `GET` 和 `HEAD`；
-- 对 URL 解码后执行 `path.resolve`，拒绝逃逸项目根目录的路径；
+- HTTP 与 WS 升级共用回环 Host、实际端口与来源校验；允许无 Origin 的本机客户端。路径解码后限制到项目内的启动页面、公开脚本、两份 README、占位 JSON 及三个客户端资源目录，核对实际文件路径；流错误仅中断本次响应；
 - 为 HTML、JS、CSS、JSON、WASM、图片、音频、bundle 和 `.unityweb` 设置 MIME；
 - 原 Unity 的 `*.unityweb` 不加 `Content-Encoding`，由 Unity loader 自行解压；唯一例外是哈希固定的派生计时客户端 `mj-h5.clock-*.wasm.unityweb`，以 `br` + `application/wasm` 交给浏览器原生解压（ADR 0009）；
 - 派生结算资源（ADR 0010、0011）：`offline-patch.js` 把 `StreamingAssets/Bundles/versions.json` 改指向 `versions.mj.json`，其清单引用哈希命名的派生 `mjab_jp_ui_ingame` 包与 `npc06/npc09_aud_{jp,cn}` 包；原件不动，两种宿主相同；
@@ -596,7 +596,7 @@ userdata/profile.json
 - 保存时先写唯一临时文件，再 rename 为 `profile.json`；
 - 原子替换遇到 `EPERM/EACCES/EBUSY` 时等待10/20ms，最多三次尝试；绝不先删除旧档案；
 - 写入失败会清理临时文件并向上抛错；
-- 服务层以 Promise chain 串行保存，避免旧写入覆盖新状态。
+- 服务层以 Promise chain 串行保存，避免旧写入覆盖新状态。正常关服先冻结会话、等待已受理的编辑，保存快照，等待牌谱清理回调和独立牌谱队列。备份损坏档案失败时停止启动，不拿默认值覆盖原件。
 
 只有完成的整场比赛写入累计战绩；未结束比赛不会偷偷进入档案。完成比赛的牌谱单独存储，不在 `profile.json` 里（12.6）。
 
@@ -869,7 +869,7 @@ MJ_DEBUG=1 MJ_PORT=8765 MJ_USERDATA_DIR=.tmp-profile npm start
 ### 明确限制
 
 - 没有身份认证：安全模型依赖服务仅监听本机；
-- 静态服务可以读取项目根目录内任意已知文件路径，不是面向不可信网络的通用文件服务器；
+- 静态白名单不代替系统权限或身份认证，资源目录应只放公开内容，仍然不是面向不可信网络的通用文件服务器；
 - 单进程、单档案、单活动页面；
 - 跨进程恢复依赖引擎确定性；升级引擎/AI 后旧半局可能在重演中分叉（记录日志后从当前局面继续）；
 - 立直重连快照由重演或实时产生的本手帧构造（牌谱只在整场结束后生成，不用于恢复）；
@@ -958,3 +958,7 @@ local/server.mjs
 - 不写段位 PT 和累计战绩。
 
 回归测试：`test/one-round.test.mjs`。已在国际版客户端实测三麻梦石 5 档：报名 350 梦石，跳满领取 1050 梦石，奖励弹窗、结果页和返回大厅正常。
+
+## 2026-12 审查补充
+
+[逐项报告](audits/full-review-2026-12.md)记录了同页快照、跨手追帧、Node 租约交接及独立牌谱存储的失败测试与边界。同步期间旧批次若已过时，会收到只在宿主管道中传递的 tail 提示；最多确认已经消费的前缀，绝不确认尚未递送的下一窗口。每批只读同一手的帧数组；换手则从新数组的开头重新追帧。协议路由字段先做形状与安全整数校验，再更新会话和分发。

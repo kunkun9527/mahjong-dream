@@ -46,3 +46,7 @@
 - 规则基线：立直 ADR 0002（雀魂段位战）；存档 ADR 0001、双宿主 ADR 0007（档案规则只改 `mockjs/profile*.mjs`，两边自动同步）；商店经济 ADR 0003；立直 AI 分级 ADR 0006；NPC 名单/风格与对局记录恢复 ADR 0008；派生计时客户端 ADR 0009；派生结算档位贴图 ADR 0010；NPC 役名语音（满好感）与结算静音提示音 ADR 0011。
 - 规则、协议、存档、服务行为的改动必须带回归测试；不提交 `.tmp-*`、截图等调试文件。
 - 提交信息用 Conventional Commits（中文描述），例如 `fix(engine): 修正三麻拔北抢和`。
+
+## 2026-12 验证索引
+
+[审查报告](docs/audits/full-review-2026-12.md)按提交列出反例。恢复先看 `mock/server.js` 的 replayHand / ackClientSync 与 `clock-bridge.js` 的 canConfirm，再核对 `test/riichi-reload-server.test.mjs`、`test/clock-bridge.test.mjs`。持久化先看共享档案与牌谱，再看两个宿主；用 `test/paipu.test.mjs`、`test/local-service.test.mjs`、`test/host-diagnostics.test.mjs` 验证。

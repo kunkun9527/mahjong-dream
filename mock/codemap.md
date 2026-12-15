@@ -24,3 +24,5 @@
 - `userdata.js` 的 `normalizeOfflineContent()` 每次装载档案都会补齐头像、固定雀士满好感，不要把它并入只执行一次的经济补给。
 - `encTableInfo` 字段号以 `common_define` 为准：5 subType、6 roomType、8 roomID。
 - 对局通知帧会缓存用于 20162 重放；已开牌后重放跳过 NtfToPrepare。
+
+- 2026-12：外层 f2/f3/f11 先验形状，20018 的即时回复列表不含异步推送；20162 的恢复回调绑定 socket 和牌桌代次。重放只遍历捕获的数组，过期批次允许确认已消费前缀但不能解冻，最终 ACK 由服务端复核。

@@ -18,3 +18,5 @@
 - 字段顺序来自 IL2CPP v31 `Create*Cfg` 参数（MethodDefinition 36 字节）；遇到未知结构应失败，不要猜字段。
 - 不修改原 Unity bundle（派生文件另存，见 ADR 0010）；改脚本后重新生成并跑 `npm test`。
 - 计时派生需临时 `wabt@1.0.39`（npm exec）与 Python `wasmtime==50.0.1`、`brotlicffi==1.2.0.0`，不是项目依赖。
+
+- 2026-12：结算演示的独立 HTTP 服务只提供注入的游戏页、所需脚本和公开资源，不能用于浏览仓库。可用 `test/local-service.test.mjs` 验证；测试传入端口 0，不启动 Edge 或 Chrome。
