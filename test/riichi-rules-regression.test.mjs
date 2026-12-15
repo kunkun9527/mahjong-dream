@@ -292,3 +292,36 @@ test('multi-player nagashi mangan payments do not collect tenpai penalties, honb
   assert.equal(engine.dealerSeat, 1);
   assert.equal(engine.honba, 3);
 });
+
+test('AI takes a first-turn kokushi win instead of automatically aborting for nine terminals', async () => {
+  for (const n of [3, 4]) {
+    const { engine, frames } = engineFixture({ players: n });
+    const p = engine.players[1];
+    p.hand = tiles('19m19p19s1234567z1m');
+    p.drawnTile = p.hand.at(-1);
+    engine.firstGoAround = true;
+    assert.equal(engine.canTsumo(p), true);
+    assert.equal(engine.canJiuZhongJiuPai(p), true);
+    await engine.awaitTurn(1, true);
+    const stop = frames.find(f => f.event === RiichiMsg.ENtfGameStop).payload;
+    assert.deepEqual(stop.huSeats, [1]);
+    assert.equal(stop.liuJuType, 0);
+    assert.ok(stop.userInfos[1].changeScore > 0);
+  }
+});
+
+test('non-dealer nine terminals: the unclaimed draw precedes the abort; record shows what live play masks', async () => {
+  const { engine } = engineFixture();
+  const p = engine.players[1];
+  p.hand = tiles('19m19p19s123z23456m');
+  p.drawnTile = p.hand.at(-1);
+  engine.firstGoAround = true;
+  assert.ok(!engine.canTsumo(p) && engine.canJiuZhongJiuPai(p));
+  const frames = [];
+  engine.emit = (event, payload, full) => frames.push({ event, payload, full });
+  await engine.awaitTurn(1, true);
+  assert.deepEqual(frames.map(f => f.event), [RiichiMsg.ENtfSendCard, RiichiMsg.ENtfGameStop]);
+  assert.equal(frames[0].payload.userInfos[1].card, 0);
+  assert.equal(frames[0].full.userInfos[1].card, p.drawnTile);
+  assert.equal(frames[1].payload.liuJuType, LiuJuType.JiuZhongJiuPai);
+});

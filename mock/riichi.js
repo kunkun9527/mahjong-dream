@@ -15095,11 +15095,8 @@
     async awaitTurn(seat, drew, skipNotify) {
       if (this.handEnded) return;
       const p = this.players[seat];
-      if (drew && this.isAiSeat(p) && this.canJiuZhongJiuPai(p)) {
-        await this.abortiveDraw(LiuJuType.JiuZhongJiuPai, seat);
-        return;
-      }
       const can = this.turnActions(seat, drew);
+      const abortNine = drew && this.isAiSeat(p) && !can.includes(PlayAction.Hu) && this.canJiuZhongJiuPai(p);
       const cantPlays = this._nextCantPlays?.seat === seat ? this._nextCantPlays.values : [];
       this._nextCantPlays = null;
       if (!this._expectedDraw && this._bufferedDraw == null) this.expectDraw(seat, drew, can, cantPlays);
@@ -15120,7 +15117,11 @@
           baoPreCard: newBao,
           userInfos: userInfos.map((u) => u.seat === seat ? { ...u, card: p.drawnTile } : u)
         });
-        await this._d(this.T.think);
+        if (!abortNine) await this._d(this.T.think);
+      }
+      if (abortNine) {
+        await this.abortiveDraw(LiuJuType.JiuZhongJiuPai, seat);
+        return;
       }
       let action, card;
       const useHumanInput = !this.isAiSeat(p) || this._bufferedDraw != null;
@@ -15183,7 +15184,7 @@
       return !p.isHuman || this.autoHuman;
     }
     // Kyuushu kyuuhai (nine kinds of terminals/honors) conditions: still in the first go-around (any call, including chi/pon/kan and North pull, sets firstGoAround to false)
-    // and the hand just drawn holds ≥9 kinds of terminals/honors. When met, humans may choose it and the AI declares it automatically.
+    // and the hand just drawn holds ≥9 kinds of terminals/honors. When met, humans may choose it and the AI declares it unless it can win.
     canJiuZhongJiuPai(p) {
       return this.firstGoAround && this.countYaoJiuKinds(p) >= 9;
     }
