@@ -430,3 +430,28 @@ test('property: retry a timed-out position snapshot via complete hand replay, ne
     },
   });
 });
+
+test('property: ambiguous inner routing must not turn a damaged payload into an empty valid action', async () => {
+  await property({
+    seed: 0x200180, samples: 64,
+    generate: random => ({ kind: int(random, 4), pair: int(random, 4), width: int(random, 4) }),
+    check({ kind, pair, width }) {
+      const s = mock.createSession(), calls = [];
+      try {
+        live(s);
+        s.riichi.handleClient = (type, bytes) => calls.push([type, bytes.length]);
+        const action = 1 + 2 * pair;
+        const frame = P.W().v(1, action);
+        if (kind === 0) frame.v(100, width);
+        if (kind === 1) frame.v(1, action);
+        if (kind === 2) frame.s(100, empty).s(100, empty);
+        if (kind === 3) frame.v(1, 1 + 2 * ((pair + 1) % 4)).s(100, new Uint8Array(width));
+        mock.dispatch(s, request(20018, 1, frame.bytes()));
+        assert.deepEqual(calls, []);
+        mock.dispatch(s, request(20018, 2, P.W().v(1, action).bytes()));
+        mock.dispatch(s, request(20018, 3, P.W().v(1, action).s(100, empty).bytes()));
+        assert.deepEqual(calls, [[action, 0], [action, 0]]);
+      } finally { s.destroy(); }
+    },
+  });
+});

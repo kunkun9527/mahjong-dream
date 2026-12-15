@@ -1644,11 +1644,25 @@
     // otherwise the ReqPrepare left on the settlement screen would spawn a new match out of nowhere.
     // The real server gives zero response to 20018 uplinks in this state (see the final section of capture/dongfeng1/ws.jsonl).
     if (!sess.tableId || sess.matchTimer) { log('  <riichi> table not ready, ignoring 20018 uplink'); return []; }
+    // An omitted (or zero-length) message is legal, e.g. ReqPrepare.
+    // Wrong wire types or duplicate routing fields are not equivalent to omission.
+    var fields;
+    try { fields = P.parse(payload); } catch (_) { return []; }
+    var msgType, inner;
+    for (var i = 0; i < fields.length; i++) {
+      var field = fields[i];
+      if (field[0] === 1) {
+        if (msgType !== undefined || field[1] !== 0 || !Number.isSafeInteger(field[2])) return [];
+        msgType = field[2];
+      } else if (field[0] === 100) {
+        if (inner !== undefined || field[1] !== 2) return [];
+        inner = field[2];
+      }
+    }
+    if (!msgType) return [];
+    if (inner === undefined) inner = new Uint8Array(0);
     var r = getRiichi(sess);
     if (!r) return [];
-    var d = P.dict(payload);
-    var msgType = d[1] || 0;
-    var inner = (d[100] instanceof Uint8Array) ? d[100] : new Uint8Array(0);
     var sync = sess._clientSync;
     // A Prepare left over from the previous view cannot start the cold-page replay
     // before this connection has actually received its table-entry notification.
