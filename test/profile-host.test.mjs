@@ -117,3 +117,19 @@ test('editing the save is rejected while a match or matchmaking is in progress, 
   assert.equal(profile.nickname, 'after');
   await assert.rejects(host.handle({ action: 'drop' }), /Unknown action/);
 });
+
+test('failed away-match recovery reports that the saved match was discarded, not that it finished', async (t) => {
+  const profile = createDefaultProfile();
+  profile.activeMatch = { table: {}, log: [], lastSeen: 1 };
+  const { host, writes } = freshHost(profile);
+  t.mock.method(mock, 'restoreMatch', async () => { throw new Error('fixture damaged match'); });
+
+  const result = await host.recoverMatch({ now: 301_002 });
+  assert.equal(result.settled, false);
+  assert.match(result.notice, /could not.*restore.*discarded/i);
+  assert.doesNotMatch(result.notice, /AI finished/i);
+  assert.equal(profile.notice, result.notice);
+  assert.equal(profile.activeMatch, null);
+  assert.equal(profile.stats.yonma.games, 0);
+  assert.deepEqual(writes, ['urgent']);
+});

@@ -149,16 +149,17 @@ export function createProfileHost(mock, profile, { persist, log = () => {}, paip
     profile.notice = outcome
       ? `You were away for more than 5 minutes, so the AI finished your last match: ${ordinal(outcome.placement)} place, `
         + `${outcome.rank.change >= 0 ? '+' : ''}${outcome.rank.change} PT, +${outcome.coins} coins.`
-      : 'You were away for more than 5 minutes, so the AI finished your last match.';
+      : 'The previous match could not be restored. Its saved match state was discarded.';
     log(`[local] ${profile.notice}`);
     await persist(true);
-    return { settled: true, notice: profile.notice };
+    return { settled: !!outcome, notice: profile.notice };
   }
 
   /**
    * Recover the saved unfinished match. Away longer than maxAgeMs: the AI finishes it now (no session needed).
    * Otherwise, with a session: rebuild it there, frozen on the player's turn until the client re-syncs the table.
-   * Returns null (nothing to do), { settled, notice } or { restored, remainingMs, ready }.
+   * Returns null (nothing to do), { settled, notice } (false when restoration could not settle the match),
+   * or { restored, remainingMs, ready }.
    */
   async function recoverMatch({ session: target = null, maxAgeMs = AWAY_LIMIT_MS, now = Date.now() } = {}) {
     const record = profile.activeMatch;

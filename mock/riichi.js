@@ -20305,10 +20305,10 @@
       }
       profile.activeMatch = null;
       const ordinal = (n) => n + ([, "st", "nd", "rd"][n] || "th");
-      profile.notice = outcome ? `You were away for more than 5 minutes, so the AI finished your last match: ${ordinal(outcome.placement)} place, ${outcome.rank.change >= 0 ? "+" : ""}${outcome.rank.change} PT, +${outcome.coins} coins.` : "You were away for more than 5 minutes, so the AI finished your last match.";
+      profile.notice = outcome ? `You were away for more than 5 minutes, so the AI finished your last match: ${ordinal(outcome.placement)} place, ${outcome.rank.change >= 0 ? "+" : ""}${outcome.rank.change} PT, +${outcome.coins} coins.` : "The previous match could not be restored. Its saved match state was discarded.";
       log(`[local] ${profile.notice}`);
       await persist(true);
-      return { settled: true, notice: profile.notice };
+      return { settled: !!outcome, notice: profile.notice };
     }
     async function recoverMatch({ session: target = null, maxAgeMs = AWAY_LIMIT_MS, now = Date.now() } = {}) {
       const record = profile.activeMatch;
