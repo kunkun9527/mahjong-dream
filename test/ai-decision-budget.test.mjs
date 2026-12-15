@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { NPCS } from '../mockjs/npc_roster.mjs';
 import { GameEngine } from '../mockjs/engine.mjs';
 import { PlayAction } from '../mockjs/proto_enum.mjs';
 import { tileId } from '../mockjs/tiles.mjs';
@@ -32,8 +33,8 @@ function makePlayer(seat, hand = [], score = 25_000) {
   };
 }
 
-function makeEngine(players) {
-  const engine = new GameEngine({ players: players.length, speed: 0, aiLevel: 'advanced' });
+function makeEngine(players, options = {}) {
+  const engine = new GameEngine({ players: players.length, speed: 0, aiLevel: 'advanced', ...options });
   engine.players = players;
   engine.akaSet = new Set();
   engine.doraIndicators = [];
@@ -365,4 +366,35 @@ test('riichi: a formal tenpai whose last wait is publicly exhausted cannot justi
   }
   engine.doraIndicators = [454];
   assert.ok(riichiPolicy(engine, 0, choices, 'advanced'), 'last available physical copy still counts');
+});
+
+test('all roster seats, tiers and player counts share the visibility and legal action boundary', () => {
+  function play(n, npc, level) {
+    const p = makePlayer(1, [211, 221, 231, 261, 281, 291, 311, 321, 341, 371, 391, 471, 472]);
+    const e = makeEngine(Array.from({ length: n }, (_, s) => s === 1 ? p : makePlayer(s)), {
+      aiLevel: level, seed: 592, aiStyles: [null, npc.style],
+    });
+    e.doraIndicators = [451];
+    discard(e, 0, 47, { riichi: true });
+    const reads = installTraps(e, 1);
+    assert.equal(e.aiLevelOf(1), level);
+    assert.equal(e.aiStyles[1], npc.style);
+    const claim = e.aiClaim(1, 0, 474, [PlayAction.Peng, PlayAction.Guo]);
+    if (claim != null) {
+      assert.equal(claim.action, PlayAction.Peng);
+      assert.deepEqual(claim.otherCards.slice().sort(), [471, 472]);
+    }
+    // Independently examine the no-call continuation: do not apply the hypothetical pon.
+    p.hand.push(361);
+    p.drawnTile = 361;
+    const turn = e.aiTurn(1, true, [PlayAction.Normal], [210]);
+    assert.equal(turn.action, PlayAction.Normal);
+    assert.ok(p.hand.includes(turn.card));
+    assert.notEqual(kindOfId(turn.card), 21);
+    assert.deepEqual(reads, [], npc.nick);
+    return { turn, claim };
+  }
+  for (const n of [3, 4]) for (const level of ['basic', 'intermediate', 'advanced']) {
+    for (const npc of NPCS) assert.deepEqual(play(n, npc, level), play(n, npc, level), npc.nick);
+  }
 });
