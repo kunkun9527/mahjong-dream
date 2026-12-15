@@ -1084,7 +1084,7 @@
     // Riichi: when a snapshot can be safely restored at the current cut point, put the position snapshot in f100 per the original protocol so the client takes the Reload path,
     // and then only the new frames after the cut point are sent; cut points such as the prepare phase, 0 tiles left, or the robbing-kan window still use a full-hand replay.
     var cut = -1;
-    if (live && sess._canReload && !sess._retryWithoutSnapshot && !sess._replayStarted && sess.riichi && sess.riichi.reloadScene) {
+    if (live && Recovery.canSnapshot(sess) && !sess._replayStarted && sess.riichi && sess.riichi.reloadScene) {
       var scene = sess.riichi.reloadScene(sess.handFrames);
       if (scene) {
         w.s(100, scene);
@@ -1100,6 +1100,12 @@
   // Private recovery coordinator: Session owns transport attachment and the table;
   // only this coordinator advances the recovery handshake and its deadlines.
   var Recovery = {};
+  Recovery.canSnapshot = function (sess) {
+    // Unity can consume a snapshot but never finish its native Reload if it
+    // reconnects before the first HUD presentation. Use the same-page full
+    // replay immediately, without weakening the acknowledgement or deadlines.
+    return sess._canReload && !sess._tableNeedsFirstPaint && !sess._retryWithoutSnapshot;
+  };
   Recovery.freeze = function (sess) {
     sess._needsResync = true;
     sess.updateHumanPresence();
@@ -1114,6 +1120,7 @@
     // Do not tie page identity to clock readiness and never let a replay request claim it.
     if (accepted === true && msgType === 1 && !sess._needsResync && sess._clientIdentified &&
         sess.table === sess._announcedTable && sess.socket === sess._announcementSocket) {
+      if (sess._tableClientId !== sess._clientId) sess._tableNeedsFirstPaint = true;
       sess._tableClientId = sess._clientId;
     }
     if (accepted !== false && msgType === 1 && sync && sync.waitingTable) {
@@ -1202,7 +1209,10 @@
       var engine = sess.riichi && sess.riichi.engine;
       if (!engine || sess.replaying || sess._needsResync || engine.humanClockState()?.id !== control.mjClockReady) return false;
       var started = engine.markHumanReady(control.mjClockReady);
-      if (started && sess._clientIdentified) sess._tableClientId = sess._clientId;
+      if (started && sess._clientIdentified) {
+        sess._tableClientId = sess._clientId;
+        sess._tableNeedsFirstPaint = false;
+      }
       return started;
     }
     return Recovery.ack(sess, control.mjSyncAck, socket);
@@ -1220,6 +1230,7 @@
     sess.replaying = false;
     sess._replayStarted = false;
     sess._tableClientId = null;
+    sess._tableNeedsFirstPaint = false;
     sess._announcedTable = null;
     sess._announcementSocket = null;
     sess._retryWithoutSnapshot = false;
@@ -1255,6 +1266,7 @@
     Recovery.cancel(sess);
     sess._retryWithoutSnapshot = false;
     sess._tableClientId = sess._clientId;
+    sess._tableNeedsFirstPaint = false;
     sess.replaying = false; sess._replayStarted = false;
     playerBack(sess);
     if (socket._sync) socket._sync({ phase: 'complete', id: sync.id });

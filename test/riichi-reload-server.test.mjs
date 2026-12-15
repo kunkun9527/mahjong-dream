@@ -338,11 +338,20 @@ test('the same prepared Unity view reconnects before its first actionable-clock 
   session.resume(reconnect);
   assert.equal(session.clientControl({ mjClientId: 'original-page' }, reconnect), true);
   const [reply] = rpc(20162);
-  assert.ok(P.dict(P.dict(reply)[3])[4], 'still in the original table');
+  const body = P.dict(P.dict(reply)[3]);
+  assert.ok(body[4], 'still in the original table');
+  assert.equal(body[100], undefined, 'the still-animating original table cannot use native Reload before its first actionable HUD');
   await until(() => reconnect.frames.some((frame) => frame[2] === 20408) ||
     reconnect.controls.some((control) => control.phase === "end"));
   assert.equal(reconnect.frames.some((frame) => frame[2] === 20408), false,
     'a prepared same-page reconnect must not force the cold lobby table-entry handshake');
   assert.equal(session.riichi.engine, engine);
   assert.equal(engine.humanClockState().running, false, 'the UI still has not confirmed actionability');
+  assert.ok(riichiEvents(reconnect.frames).includes(RiichiMsg.ENtfGameStart), 'the existing table receives a full-hand replay immediately');
+  const end = reconnect.controls.find(control => control.phase === 'end');
+  assert.ok(end);
+  assert.equal(session.ackClientSync(end, reconnect), true);
+  assert.equal(engine.humanClockState().running, false, 'consumption is not the first HUD-ready signal');
+  assert.equal(session.clientControl({ mjClockReady: engine.humanClockState().id }, reconnect), true);
+  assert.equal(engine.humanClockState().running, true);
 });
