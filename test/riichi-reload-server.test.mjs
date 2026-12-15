@@ -260,3 +260,27 @@ test('leaving or finishing a table cancels both recovery deadlines before return
     }
   }
 });
+
+test('deferred restore answers 20162 only on the originating socket and match generation', async (t) => {
+  for (const change of ['socket', 'match', 'none']) {
+    const session = mock.createSession();
+    t.after(() => session.destroy());
+    const original = socket();
+    session.resume(original);
+    let finish;
+    session.restoring = new Promise(resolve => { finish = resolve; });
+    const request = P.W().v(2, 20162).v(11, 89).bytes();
+    assert.deepEqual(mock.dispatch(session, request), []);
+    const current = change === 'socket' ? socket() : original;
+    if (change === 'socket') {
+      original.readyState = 3;
+      session.suspend();
+      session.resume(current);
+    }
+    if (change === 'match') mock.dispatch(session, P.W().v(2, 20025).bytes());
+    finish();
+    await wait(15);
+    assert.deepEqual(current.frames.map(frame => [frame[2], frame[11]]),
+      change === 'none' ? [[20163, 89]] : [], change);
+  }
+});

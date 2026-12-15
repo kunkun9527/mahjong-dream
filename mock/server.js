@@ -1044,11 +1044,15 @@
   HANDLERS[20162] = function (sess, payload, seq) {
     // A match restored from a saved record is still replaying: answer once the engine has caught up.
     if (sess.restoring) {
-      var restoring = sess.restoring;
+      var restoring = sess.restoring, socket = sess.socket, matchToken = sess.matchToken;
       restoring.then(function () {
+        if (!socket || sess.socket !== socket || socket.readyState !== OPEN || sess.matchToken !== matchToken ||
+            (sess.restoring && sess.restoring !== restoring)) return;
         if (sess.restoring === restoring) sess.restoring = null;
         var out = HANDLERS[20162](sess, payload, seq);
         sess.push(out[0][0], out[0][1], out[0][2], out[0][3], seq);
+      }).catch(function () {
+        if (sess.socket === socket && sess.matchToken === matchToken) stampLog('[resync] could not restore game for client');
       });
       return [];
     }
