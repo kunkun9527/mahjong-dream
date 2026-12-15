@@ -83,3 +83,19 @@ test('a late close from a lobby socket cannot replace a suspended match before r
   assert.equal(resumed._session, session, 'the disconnected active match is still eligible for recovery');
   t.mock.timers.tick(1);
 });
+
+test('virtual transport stops a multi-frame response if the first callback closes its socket', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ws = new mock.FakeWebSocket('ws://local/ws');
+  t.after(() => ws._session.destroy());
+  ws.binaryType = 'arraybuffer';
+  const seen = [];
+  ws.onmessage = ({ data }) => {
+    seen.push(P.dict(new Uint8Array(data))[2]);
+    ws.close();
+  };
+  t.mock.timers.tick(1);
+  ws.send(P.W().v(2, 20009).v(11, 17).bytes());
+  t.mock.timers.tick(1);
+  assert.deepEqual(seen, [20010], 'no frame may be delivered after close begins in a previous callback');
+});

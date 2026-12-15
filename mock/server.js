@@ -1829,8 +1829,11 @@
     if (!frames.length) return;
     // Async delivery, simulating network round trips; a synchronous callback would scramble Unity's message queue
     setTimeout(function () {
-      if (self.readyState !== OPEN) return;
-      for (var i = 0; i < frames.length; i++) self._deliver(frames[i]);
+      for (var i = 0; i < frames.length; i++) {
+        // A message callback can synchronously close or replace this connection.
+        if (self.readyState !== OPEN || self._session.socket !== self) return;
+        self._deliver(frames[i]);
+      }
     }, 0);
   };
 
