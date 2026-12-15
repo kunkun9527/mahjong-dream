@@ -12200,6 +12200,9 @@
   // mockjs/engine.mjs
   init_process_shim();
 
+  // mockjs/riichi_action_rules.mjs
+  init_process_shim();
+
   // mockjs/tiles.mjs
   init_process_shim();
   var SUIT_CHAR = { 1: "m", 2: "p", 3: "s", 4: "z" };
@@ -12262,6 +12265,194 @@
     const { suit, rank } = decodeId(id);
     if (suit === 4) return ZI_NAME[rank];
     return rank + SUIT_CHAR[suit];
+  }
+
+  // mockjs/proto_enum.mjs
+  init_process_shim();
+  var Result = {
+    Succ: 0,
+    Fail_InternalError: 1,
+    Fail_InvalidParam: 2,
+    Fail_InvalidSequence: 3,
+    Fail_ActionNotInCanPlayActions: 101,
+    Fail_CardInCantPlays: 102,
+    Fail_RiichiPlayCardWrong: 103,
+    Fail_CardNotInHand: 104,
+    Fail_CardNotMatchAction: 105,
+    Fail_ActionNotInCanQiangActions: 201,
+    Fail_InvalidOtherCards: 202
+  };
+  var RiichiMsg = {
+    ENone: 0,
+    EReqPrepare: 1,
+    ERspPrepare: 2,
+    EReqPlayCard: 3,
+    ERspPlayCard: 4,
+    EReqQiangCard: 5,
+    ERspQiangCard: 6,
+    EReqSetInternalState: 7,
+    ERspSetInternalState: 8,
+    EReqCloseOfflineTip: 9,
+    ERspCloseOfflineTip: 10,
+    EReqClickUI: 11,
+    ERspClickUI: 12,
+    ENtfToPrepare: 1001,
+    ENtfPrepare: 1002,
+    ENtfGameStart: 1003,
+    ENtfSendCard: 1004,
+    ENtfPlayCard: 1005,
+    ENtfQiangCard: 1006,
+    ENtfQiangCardEnd: 1007,
+    ENtfGameStop: 1008,
+    ENtfOfflineTip: 1009
+  };
+  var PlayAction = {
+    Normal: 0,
+    Guo: 1,
+    Chi: 2,
+    Peng: 3,
+    MingGang: 4,
+    PengGang: 5,
+    AnGang: 6,
+    Riichi: 7,
+    Hu: 8,
+    JiuZhongJiuLiuJu: 9,
+    BaBei: 10
+  };
+  var ManType = {
+    NoMan: 0,
+    ManGuan: 1,
+    TiaoMan: 2,
+    BeiMan: 3,
+    SanBeiMan: 4,
+    YiMan: 5
+  };
+  var YiType = {
+    NoYi: 0,
+    RedBao: 101,
+    Bao: 102,
+    LiBao: 103,
+    BaBeiBao: 104,
+    LiZhi: 1101,
+    YiFa: 1102,
+    MengQianQingZiMoHu: 1103,
+    PingHu: 1104,
+    YiBeiKou: 1105,
+    DuanYaoJiu: 1301,
+    YiPaiZiFeng: 1302,
+    YiPaiChangFeng: 1303,
+    YiPaiSanYuanBai: 1304,
+    YiPaiSanYuanFa: 1305,
+    YiPaiSanYuanZhong: 1306,
+    LingShangKaiHua: 1307,
+    HaiDiLaoYue: 1308,
+    HeDiMoYu: 1309,
+    QiangGang: 1310,
+    YiPaiBeiFeng: 1311,
+    ShuangLiZi: 2101,
+    QiDuiZi: 2102,
+    HunQuanDaiYaoJiu: 2201,
+    YiQiTongGuan: 2202,
+    SanSeTongShun: 2203,
+    SanSeTongKe: 2301,
+    SanAnKe: 2302,
+    SanGangZi: 2303,
+    DuiDuiHu: 2304,
+    HunLaoTou: 2305,
+    XiaoSanYuan: 2306,
+    ErBeiKou: 3101,
+    ChunQuanDaiYaoJiu: 3201,
+    HunYiSe: 3202,
+    LiuJuManGuan: 5301,
+    QingYiSe: 6201,
+    TianHu: 91101,
+    DiHu: 91102,
+    GuoShiWuShuang: 91103,
+    JiuLianBaoDeng: 91104,
+    SiAnKe: 91105,
+    SiGangZi: 91301,
+    QingLaoTou: 91302,
+    ZiYiSe: 91303,
+    XiaoSiXi: 91304,
+    DaSanYuan: 91305,
+    LvYiSe: 91306,
+    GuoShiWuShuangShiSanMian: 92101,
+    ChunZhengJiuLianBaoDeng: 92102,
+    SiAnKeDanQi: 92103,
+    DaSiXi: 92301
+  };
+  var LiuJuType = {
+    HuangPai: 0,
+    SiFengLianDa: 1,
+    SiGang: 2,
+    JiuZhongJiuPai: 3,
+    SiJiaLiZhi: 4
+  };
+
+  // mockjs/riichi_action_rules.mjs
+  var kindOf = (id) => {
+    const { suit, rank } = decodeId(id);
+    return suit * 10 + rank;
+  };
+  function offeredClaims({ ron, ponCopies = 0, kanCount = 4, remain = 0, chi = false }) {
+    const actions = [];
+    if (ron) actions.push(PlayAction.Hu);
+    if (ponCopies >= 3 && kanCount < 4 && remain > 1) actions.push(PlayAction.MingGang);
+    if (ponCopies >= 2 && remain > 0) actions.push(PlayAction.Peng);
+    if (chi) actions.push(PlayAction.Chi);
+    if (actions.length) actions.push(PlayAction.Guo);
+    return actions;
+  }
+  function kuikaeKinds(action, meldTiles, claimed) {
+    const out = /* @__PURE__ */ new Set();
+    if (claimed == null || action !== PlayAction.Chi && action !== PlayAction.Peng) return out;
+    out.add(kindOf(claimed));
+    if (action !== PlayAction.Chi || meldTiles.length !== 3) return out;
+    const { suit, rank } = decodeId(claimed);
+    const ranks = meldTiles.map((tile) => decodeId(tile).rank).sort((left, right) => left - right);
+    if (ranks[2] - ranks[0] !== 2) return out;
+    if (rank === ranks[0] && ranks[2] < 9) out.add(suit * 10 + ranks[2] + 1);
+    if (rank === ranks[2] && ranks[0] > 1) out.add(suit * 10 + ranks[0] - 1);
+    return out;
+  }
+  function canDiscardAfterCall(hand, action, card, used) {
+    const forbidden = kuikaeKinds(action, [...used, card], card);
+    return hand.some((tile) => !used.includes(tile) && !forbidden.has(kindOf(tile)));
+  }
+  function chiChoices(hand, card) {
+    const { suit, rank } = decodeId(card);
+    if (suit === 4) return [];
+    const options = [];
+    for (const [leftRank, rightRank] of [[rank - 2, rank - 1], [rank - 1, rank + 1], [rank + 1, rank + 2]]) {
+      if (leftRank < 1 || leftRank > 9 || rightRank < 1 || rightRank > 9) continue;
+      const left = hand.find((tile) => {
+        const decoded = decodeId(tile);
+        return decoded.suit === suit && decoded.rank === leftRank;
+      });
+      if (left == null) continue;
+      const right = hand.find((tile) => {
+        const decoded = decodeId(tile);
+        return tile !== left && decoded.suit === suit && decoded.rank === rightRank;
+      });
+      if (right != null && canDiscardAfterCall(hand, PlayAction.Chi, card, [left, right])) options.push([left, right]);
+    }
+    return options;
+  }
+  var clockwiseDistance = (seat, from, players) => (seat - from + players) % players;
+  var priority = (claim) => claim.action === PlayAction.Hu ? 4 : claim.action === PlayAction.MingGang ? 3 : claim.action === PlayAction.Peng ? 2 : 1;
+  function compareDiscardClaims(left, right, from, players) {
+    return priority(right) - priority(left) || clockwiseDistance(left.seat, from, players) - clockwiseDistance(right.seat, from, players);
+  }
+  function fourKanAbort(kanCount, players) {
+    return kanCount === 4 && !players.some((p) => p.melds.filter((meld) => meld.type === "kan" || meld.type === "ankan").length === 4);
+  }
+  function fourFirstWinds(firstGoAround, n, players) {
+    if (!firstGoAround || n !== 4) return false;
+    const firsts = players.map((p) => p.discards[0]);
+    if (firsts.some((t) => t == null)) return false;
+    if (players.some((p) => p.discards.length !== 1 || p.melds.length)) return false;
+    const kinds = firsts.map(kindOf);
+    return kinds.every((k) => k >= 41 && k <= 44 && k === kinds[0]);
   }
 
   // mockjs/shanten.mjs
@@ -12467,11 +12658,11 @@
   init_process_shim();
   var import_riichi = __toESM(require_riichi(), 1);
   var SUIT_CHAR2 = { 1: "m", 2: "p", 3: "s", 4: "z" };
-  var kindOf = (id) => {
+  var kindOf2 = (id) => {
     const d = decodeId(id);
     return d.suit * 10 + d.rank;
   };
-  var kindOfIndex = (idx) => kindOf(indexToTileId(idx));
+  var kindOfIndex = (idx) => kindOf2(indexToTileId(idx));
   function tileDigit(id, akaSet) {
     const { suit, rank } = decodeId(id);
     if (akaSet && akaSet.has(id) && suit !== 4 && rank === 5) return "0";
@@ -12602,7 +12793,7 @@
     } = opts;
     const meldCount = realMelds(melds).length;
     const counts = countsOf(concealedIds);
-    if (forced != null && concealedIds.includes(forced) && !forbiddenKinds?.has(kindOf(forced))) {
+    if (forced != null && concealedIds.includes(forced) && !forbiddenKinds?.has(kindOf2(forced))) {
       const c2 = counts.slice();
       c2[tileIndex(forced)]--;
       const w = waitsOfCounts(c2, meldCount, remainOf);
@@ -12618,7 +12809,7 @@
     for (let idx = 0; idx < counts.length; idx++) {
       if (counts[idx] === 0) continue;
       const id = pickIdFromHand(concealedIds, idx, akaSet);
-      if (id == null || forbiddenKinds?.has(kindOf(id))) continue;
+      if (id == null || forbiddenKinds?.has(kindOf2(id))) continue;
       counts[idx]--;
       const shanten = shantenOfCounts(counts, meldCount);
       counts[idx]++;
@@ -12630,7 +12821,7 @@
     let best = null;
     for (const option of options) {
       const id = pickIdFromHand(concealedIds, option.idx, akaSet);
-      if (id == null || forbiddenKinds?.has(kindOf(id))) continue;
+      if (id == null || forbiddenKinds?.has(kindOf2(id))) continue;
       counts[option.idx]--;
       const waits = waitsOfCounts(counts, meldCount, remainOf);
       counts[option.idx]++;
@@ -12654,7 +12845,7 @@
       if (!best || candidate.score > best.score || candidate.score === best.score && candidate.discardId < best.discardId) best = candidate;
     }
     if (!best) {
-      const allowed = concealedIds.filter((id2) => !forbiddenKinds?.has(kindOf(id2)));
+      const allowed = concealedIds.filter((id2) => !forbiddenKinds?.has(kindOf2(id2)));
       const id = drawnTile != null && allowed.includes(drawnTile) ? drawnTile : allowed[allowed.length - 1];
       if (id == null) throw new Error("No legal discard");
       return { discardId: id, shanten: bestShanten, ukeire: 0, score: 0, waits: [] };
@@ -12679,7 +12870,7 @@
     const kind = suit * 10 + rank;
     if (doraKinds && doraKinds.has(kind)) s -= 100;
     if (akaSet && akaSet.has(tile)) s -= 120;
-    const cnt = handIds.filter((x) => kindOf(x) === kind).length;
+    const cnt = handIds.filter((x) => kindOf2(x) === kind).length;
     if (suit === 4 && cnt === 1) s += 30;
     if (suit !== 4 && (rank === 1 || rank === 9) && cnt === 1) s += 15;
     if (suit !== 4 && (rank === 2 || rank === 8) && cnt === 1) s += 5;
@@ -13350,12 +13541,12 @@
     const all = handIds.concat(meldTiles);
     let dora = 0;
     for (const id of all) {
-      dora += ctx.doraTiles.filter((tile) => kindOf(tile) === kindOf(id)).length;
+      dora += ctx.doraTiles.filter((tile) => kindOf2(tile) === kindOf2(id)).length;
       if (ctx.akaSet && ctx.akaSet.has(id)) dora++;
     }
     const norths = melds.filter((m) => m.type === "babei").flatMap((m) => m.tiles);
     dora += norths.length;
-    dora += norths.reduce((sum, id) => sum + ctx.doraTiles.filter((tile) => kindOf(tile) === kindOf(id)).length, 0);
+    dora += norths.reduce((sum, id) => sum + ctx.doraTiles.filter((tile) => kindOf2(tile) === kindOf2(id)).length, 0);
     const counts = countsOf(handIds);
     let yaku = 0;
     for (const m of realMelds(melds)) {
@@ -13382,7 +13573,7 @@
   function tieBreak(ctx, id, handIds) {
     const { suit, rank } = decodeId(id);
     const kind = suit * 10 + rank;
-    const cnt = handIds.filter((x) => kindOf(x) === kind).length;
+    const cnt = handIds.filter((x) => kindOf2(x) === kind).length;
     let s = 0;
     if (suit === 4 && cnt === 1) s += isYakuhaiIndex(ctx, tileIndex(id)) ? 6 : 12;
     if (suit !== 4 && (rank === 1 || rank === 9) && cnt === 1) s += 6;
@@ -13434,7 +13625,7 @@
   }
   function advancedPoints(ctx, win, melds) {
     const norths = melds.filter((m) => m.type === "babei").flatMap((m) => m.tiles);
-    const extra = norths.length + norths.reduce((sum, id) => sum + ctx.doraTiles.filter((d) => kindOf(d) === kindOf(id)).length, 0);
+    const extra = norths.length + norths.reduce((sum, id) => sum + ctx.doraTiles.filter((d) => kindOf2(d) === kindOf2(id)).length, 0);
     return ctx.engine.applyExtraFan(win, extra, ctx.dealer).ten || 0;
   }
   function makeSearch(ctx, melds, budgetArg = null) {
@@ -13614,7 +13805,7 @@
     for (let idx = 0; idx < 34; idx++) {
       if (!counts[idx]) continue;
       const id = pickIdFromHand(p.hand, idx, ctx.akaSet);
-      if (id == null || forbiddenKinds?.has(kindOf(id))) continue;
+      if (id == null || forbiddenKinds?.has(kindOf2(id))) continue;
       counts[idx]--;
       budget.baseWork += WAITS_WORK;
       const w = policyWaits(ctx, counts, meldCount);
@@ -13635,7 +13826,7 @@
         ukeire: w.ukeire,
         waits: w.waits,
         win,
-        risk: discardRisk(ctx, idx, kindOf(id)),
+        risk: discardRisk(ctx, idx, kindOf2(id)),
         push: win * value + (w.shanten === 0 ? tenpaiBonus(ctx, win) : 0) - pushExposure(ctx, win, true, w.shanten),
         foldBase: fold,
         tie: tieBreak(ctx, id, p.hand)
@@ -13678,7 +13869,7 @@
     const { style } = ctx;
     for (const c of candidates) {
       if (!ctx.threatActive && c.shanten > minShanten) continue;
-      const doraCost = style.keepDora && (ctx.doraKinds.has(kindOf(c.id)) || ctx.akaSet?.has(c.id)) ? 500 : 0;
+      const doraCost = style.keepDora && (ctx.doraKinds.has(kindOf2(c.id)) || ctx.akaSet?.has(c.id)) ? 500 : 0;
       const pushEV = c.push - c.risk - doraCost;
       const foldEV = c.foldBase - c.risk;
       c.fold = foldEV > pushEV;
@@ -13707,7 +13898,7 @@
     const quality = (ctx.level !== "basic" && w.shanten === 1 ? tenpaiQuality(ctx, counts, meldCount, { budget: ctx.budget }) : null) ?? DEFAULT_UKEIRE[0];
     const win = winCurve(ctx, w.shanten, effectiveCount(ctx, w), ctx.ownDraws, quality);
     let meanLoss = 0;
-    for (const id of hand) meanLoss += discardRisk(ctx, tileIndex(id), kindOf(id));
+    for (const id of hand) meanLoss += discardRisk(ctx, tileIndex(id), kindOf2(id));
     meanLoss /= Math.max(1, hand.length);
     const push = win * value + (w.shanten === 0 ? tenpaiBonus(ctx, win) : 0) - pushExposure(ctx, win, true, w.shanten) - meanLoss;
     const fold = ctx.threatActive ? -foldLoss(ctx, counts) : -Infinity;
@@ -13762,7 +13953,7 @@
     let best = null;
     for (const kind of discardKinds) {
       if (!spendWork(ctx.budget, WAITS_WORK)) break;
-      const card = p.hand.find((t) => kindOf(t) === kind && !ctx.akaSet.has(t)) ?? p.hand.find((t) => kindOf(t) === kind);
+      const card = p.hand.find((t) => kindOf2(t) === kind && !ctx.akaSet.has(t)) ?? p.hand.find((t) => kindOf2(t) === kind);
       const hand = p.hand.slice();
       hand.splice(hand.indexOf(card), 1);
       const counts = countsOf(hand);
@@ -13846,128 +14037,6 @@
     if (damaEV >= riichiEV + ctx.style.riichiBias) return { action: "dama", card: best.card };
     return { action: "riichi", card: best.card };
   }
-
-  // mockjs/proto_enum.mjs
-  init_process_shim();
-  var Result = {
-    Succ: 0,
-    Fail_InternalError: 1,
-    Fail_InvalidParam: 2,
-    Fail_InvalidSequence: 3,
-    Fail_ActionNotInCanPlayActions: 101,
-    Fail_CardInCantPlays: 102,
-    Fail_RiichiPlayCardWrong: 103,
-    Fail_CardNotInHand: 104,
-    Fail_CardNotMatchAction: 105,
-    Fail_ActionNotInCanQiangActions: 201,
-    Fail_InvalidOtherCards: 202
-  };
-  var RiichiMsg = {
-    ENone: 0,
-    EReqPrepare: 1,
-    ERspPrepare: 2,
-    EReqPlayCard: 3,
-    ERspPlayCard: 4,
-    EReqQiangCard: 5,
-    ERspQiangCard: 6,
-    EReqSetInternalState: 7,
-    ERspSetInternalState: 8,
-    EReqCloseOfflineTip: 9,
-    ERspCloseOfflineTip: 10,
-    EReqClickUI: 11,
-    ERspClickUI: 12,
-    ENtfToPrepare: 1001,
-    ENtfPrepare: 1002,
-    ENtfGameStart: 1003,
-    ENtfSendCard: 1004,
-    ENtfPlayCard: 1005,
-    ENtfQiangCard: 1006,
-    ENtfQiangCardEnd: 1007,
-    ENtfGameStop: 1008,
-    ENtfOfflineTip: 1009
-  };
-  var PlayAction = {
-    Normal: 0,
-    Guo: 1,
-    Chi: 2,
-    Peng: 3,
-    MingGang: 4,
-    PengGang: 5,
-    AnGang: 6,
-    Riichi: 7,
-    Hu: 8,
-    JiuZhongJiuLiuJu: 9,
-    BaBei: 10
-  };
-  var ManType = {
-    NoMan: 0,
-    ManGuan: 1,
-    TiaoMan: 2,
-    BeiMan: 3,
-    SanBeiMan: 4,
-    YiMan: 5
-  };
-  var YiType = {
-    NoYi: 0,
-    RedBao: 101,
-    Bao: 102,
-    LiBao: 103,
-    BaBeiBao: 104,
-    LiZhi: 1101,
-    YiFa: 1102,
-    MengQianQingZiMoHu: 1103,
-    PingHu: 1104,
-    YiBeiKou: 1105,
-    DuanYaoJiu: 1301,
-    YiPaiZiFeng: 1302,
-    YiPaiChangFeng: 1303,
-    YiPaiSanYuanBai: 1304,
-    YiPaiSanYuanFa: 1305,
-    YiPaiSanYuanZhong: 1306,
-    LingShangKaiHua: 1307,
-    HaiDiLaoYue: 1308,
-    HeDiMoYu: 1309,
-    QiangGang: 1310,
-    YiPaiBeiFeng: 1311,
-    ShuangLiZi: 2101,
-    QiDuiZi: 2102,
-    HunQuanDaiYaoJiu: 2201,
-    YiQiTongGuan: 2202,
-    SanSeTongShun: 2203,
-    SanSeTongKe: 2301,
-    SanAnKe: 2302,
-    SanGangZi: 2303,
-    DuiDuiHu: 2304,
-    HunLaoTou: 2305,
-    XiaoSanYuan: 2306,
-    ErBeiKou: 3101,
-    ChunQuanDaiYaoJiu: 3201,
-    HunYiSe: 3202,
-    LiuJuManGuan: 5301,
-    QingYiSe: 6201,
-    TianHu: 91101,
-    DiHu: 91102,
-    GuoShiWuShuang: 91103,
-    JiuLianBaoDeng: 91104,
-    SiAnKe: 91105,
-    SiGangZi: 91301,
-    QingLaoTou: 91302,
-    ZiYiSe: 91303,
-    XiaoSiXi: 91304,
-    DaSanYuan: 91305,
-    LvYiSe: 91306,
-    GuoShiWuShuangShiSanMian: 92101,
-    ChunZhengJiuLianBaoDeng: 92102,
-    SiAnKeDanQi: 92103,
-    DaSiXi: 92301
-  };
-  var LiuJuType = {
-    HuangPai: 0,
-    SiFengLianDa: 1,
-    SiGang: 2,
-    JiuZhongJiuPai: 3,
-    SiJiaLiZhi: 4
-  };
 
   // mockjs/yaku_map.mjs
   init_process_shim();
@@ -14521,7 +14590,7 @@
   var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   var WIND_NAME = { 1: "E", 2: "S", 3: "W", 4: "N" };
   var SERVER_REDUNDANT_TIMEOUT = 3;
-  var kindOf2 = (id) => {
+  var kindOf22 = (id) => {
     const d = decodeId(id);
     return d.suit * 10 + d.rank;
   };
@@ -15033,18 +15102,18 @@
       if (!expected.actions.includes(action)) return Result.Fail_ActionNotInCanPlayActions;
       if (action === PlayAction.Hu || action === PlayAction.JiuZhongJiuLiuJu) return Result.Succ;
       if (!Number.isInteger(card) || !p.hand.includes(card)) return Result.Fail_CardNotInHand;
-      if (expected.cantPlays.includes(kindOf2(card) * 10)) return Result.Fail_CardInCantPlays;
+      if (expected.cantPlays.includes(kindOf22(card) * 10)) return Result.Fail_CardInCantPlays;
       if (action === PlayAction.Riichi) {
         const hand = p.hand.slice();
         hand.splice(hand.indexOf(card), 1);
         if (!this.isFormalTenpaiHand(hand, p.melds)) return Result.Fail_RiichiPlayCardWrong;
       }
       if (action === PlayAction.AnGang) {
-        const allowed = this.concealedQuadTiles(p).some((tile) => kindOf2(tile) === kindOf2(card));
+        const allowed = this.concealedQuadTiles(p).some((tile) => kindOf22(tile) === kindOf22(card));
         if (!allowed) return Result.Fail_CardNotMatchAction;
       }
       if (action === PlayAction.PengGang) {
-        const matchesPon = p.melds.some((meld) => meld.type === "pon" && kindOf2(meld.tiles[0]) === kindOf2(card));
+        const matchesPon = p.melds.some((meld) => meld.type === "pon" && kindOf22(meld.tiles[0]) === kindOf22(card));
         if (!matchesPon) return Result.Fail_CardNotMatchAction;
       }
       if (action === PlayAction.BaBei) {
@@ -15080,9 +15149,9 @@
       if (otherCards.length !== needed || new Set(otherCards).size !== otherCards.length || otherCards.some((tile) => !p.hand.includes(tile))) {
         return Result.Fail_InvalidOtherCards;
       }
-      const claimedKind = kindOf2(expected.card);
+      const claimedKind = kindOf22(expected.card);
       if (action === PlayAction.Peng || action === PlayAction.MingGang) {
-        return otherCards.every((tile) => kindOf2(tile) === claimedKind) ? Result.Succ : Result.Fail_InvalidOtherCards;
+        return otherCards.every((tile) => kindOf22(tile) === claimedKind) ? Result.Succ : Result.Fail_InvalidOtherCards;
       }
       if (action === PlayAction.Chi) {
         if (this.sanma || expected.seat !== this.nextSeat(expected.discarderSeat)) return Result.Fail_InvalidOtherCards;
@@ -15205,12 +15274,12 @@
     }
     concealedQuadTiles(p) {
       const counts = /* @__PURE__ */ new Map();
-      for (const tile of p.hand) counts.set(kindOf2(tile), (counts.get(kindOf2(tile)) || 0) + 1);
-      const quads = [...counts.entries()].filter(([, count]) => count === 4).map(([kind]) => p.hand.find((tile) => kindOf2(tile) === kind));
+      for (const tile of p.hand) counts.set(kindOf22(tile), (counts.get(kindOf22(tile)) || 0) + 1);
+      const quads = [...counts.entries()].filter(([, count]) => count === 4).map(([kind]) => p.hand.find((tile) => kindOf22(tile) === kind));
       if (!p.riichi) return quads;
       if (p.drawnTile == null) return [];
-      const drawnKind = kindOf2(p.drawnTile);
-      return quads.filter((tile) => kindOf2(tile) === drawnKind && this.riichiAnkanKeepsWaits(p, drawnKind));
+      const drawnKind = kindOf22(p.drawnTile);
+      return quads.filter((tile) => kindOf22(tile) === drawnKind && this.riichiAnkanKeepsWaits(p, drawnKind));
     }
     concealedQuadTile(p) {
       return this.concealedQuadTiles(p)[0] ?? null;
@@ -15224,8 +15293,8 @@
       if (drawnIndex < 0) return false;
       before.splice(drawnIndex, 1);
       const beforeWaits = handWaits(before, p.melds).waitKinds.slice().sort((a, b) => a - b);
-      const after = p.hand.filter((tile) => kindOf2(tile) !== quadKind);
-      const placeholder = p.hand.find((tile) => kindOf2(tile) === quadKind);
+      const after = p.hand.filter((tile) => kindOf22(tile) !== quadKind);
+      const placeholder = p.hand.find((tile) => kindOf22(tile) === quadKind);
       const afterWaits = handWaits(after, p.melds.concat([{ type: "ankan", tiles: [placeholder, placeholder, placeholder, placeholder] }])).waitKinds.slice().sort((a, b) => a - b);
       return this.sameWaitKinds(beforeWaits, afterWaits);
     }
@@ -15233,12 +15302,12 @@
       if (!p.riichi || p.hand.length % 3 !== 1) return [];
       const beforeWaits = handWaits(p.hand, p.melds).waitKinds.slice().sort((a, b) => a - b);
       const counts = /* @__PURE__ */ new Map();
-      for (const tile of p.hand) counts.set(kindOf2(tile), (counts.get(kindOf2(tile)) || 0) + 1);
+      for (const tile of p.hand) counts.set(kindOf22(tile), (counts.get(kindOf22(tile)) || 0) + 1);
       const result = [];
       for (const [kind, count] of counts) {
         if (count !== 3) continue;
-        const after = p.hand.filter((tile) => kindOf2(tile) !== kind);
-        const placeholder = p.hand.find((tile) => kindOf2(tile) === kind);
+        const after = p.hand.filter((tile) => kindOf22(tile) !== kind);
+        const placeholder = p.hand.find((tile) => kindOf22(tile) === kind);
         const afterWaits = handWaits(after, p.melds.concat([{ type: "ankan", tiles: [placeholder, placeholder, placeholder, placeholder] }])).waitKinds.slice().sort((a, b) => a - b);
         if (this.sameWaitKinds(beforeWaits, afterWaits)) result.push(kind * 10);
       }
@@ -15248,8 +15317,8 @@
     addedKanTile(p) {
       for (const m of p.melds) {
         if (m.type !== "pon") continue;
-        const k = kindOf2(m.tiles[0]);
-        const t = p.hand.find((x) => kindOf2(x) === k);
+        const k = kindOf22(m.tiles[0]);
+        const t = p.hand.find((x) => kindOf22(x) === k);
         if (t != null) return t;
       }
       return null;
@@ -15257,7 +15326,7 @@
     // Set of tile kinds of the table dora (for the AI to keep dora)
     doraKinds() {
       const s = /* @__PURE__ */ new Set();
-      for (const ind of this.doraIndicators) s.add(kindOf2(doraFromIndicator(ind, this.sanma)));
+      for (const ind of this.doraIndicators) s.add(kindOf22(doraFromIndicator(ind, this.sanma)));
       return s;
     }
     // Tiles already public on the table (discard rivers + melds + dora indicators)
@@ -15322,14 +15391,14 @@
       const info = handWaits(hand, melds);
       if (info.shanten !== 0 || !info.waitKinds.length) return false;
       const ownTiles = hand.concat(realMelds(melds).flatMap((meld) => meld.tiles));
-      return info.waitKinds.some((kind) => ownTiles.filter((tile) => kindOf2(tile) === kind).length < 4);
+      return info.waitKinds.some((kind) => ownTiles.filter((tile) => kindOf22(tile) === kind).length < 4);
     }
     formalTenpaiDiscards(p) {
       if (p.hand.length % 3 !== 2) return [];
       const result = [];
       const seen = /* @__PURE__ */ new Set();
       for (const tile of p.hand) {
-        const kind = kindOf2(tile);
+        const kind = kindOf22(tile);
         if (seen.has(kind)) continue;
         seen.add(kind);
         const hand = p.hand.slice();
@@ -15383,7 +15452,7 @@
       if (p.hand.length % 3 === 1) {
         const info = handWaits(p.hand, p.melds);
         if (info.shanten !== 0 || !info.waitKinds.length) return [];
-        const play = playedTile == null ? 0 : kindOf2(playedTile) * 10;
+        const play = playedTile == null ? 0 : kindOf22(playedTile) * 10;
         return info.waitKinds.map((kind) => {
           const tingTile = kind * 10;
           const wMo = calcWin(p.hand.concat([tingTile]), p.melds, this.akaSet, this.winOpts(p, false));
@@ -15476,9 +15545,9 @@
       const idx = p.hand.lastIndexOf(card);
       p.hand.splice(idx, 1);
       p.hand.sort((a, b) => a - b);
-      this.discardLog?.push({ seat, kind: kindOf2(card), tsumogiri: p.drawnTile === card, riichi: action === PlayAction.Riichi });
+      this.discardLog?.push({ seat, kind: kindOf22(card), tsumogiri: p.drawnTile === card, riichi: action === PlayAction.Riichi });
       p.discards.push(card);
-      p.discardKinds.add(kindOf2(card));
+      p.discardKinds.add(kindOf22(card));
       this.updateWaits(p);
       this.lastDiscard = { seat, card };
       if (p.ippatsu && p.riichiTurn !== this.xunNum) p.ippatsu = false;
@@ -15503,14 +15572,7 @@
       await this.resolveClaims(seat, card, canQiang);
     }
     checkSiFengLianDa() {
-      if (!this.firstGoAround) return false;
-      const n = this.playersN;
-      if (n !== 4) return false;
-      const firsts = this.players.map((p) => p.discards[0]);
-      if (firsts.some((t) => t == null)) return false;
-      if (this.players.some((p) => p.discards.length !== 1 || p.melds.length)) return false;
-      const kinds = firsts.map(kindOf2);
-      return kinds.every((k) => k >= 41 && k <= 44 && k === kinds[0]);
+      return fourFirstWinds(this.firstGoAround, this.playersN, this.players);
     }
     buildPlayCard(seat, card, action, isMoQie, canQiang) {
       return {
@@ -15532,52 +15594,31 @@
     }
     // ================= Calls =================
     pendingFourKanAbort() {
-      return this.kanCount === 4 && !this.players.some((p) => p.melds.filter((meld) => meld.type === "kan" || meld.type === "ankan").length === 4);
+      return fourKanAbort(this.kanCount, this.players);
     }
     claimActions(seat, discarderSeat, card) {
       const p = this.players[seat];
-      const acts = [];
-      if (this.canRon(p, card)) acts.push(PlayAction.Hu);
-      if (!p.riichi && !this.pendingFourKanAbort()) {
-        const cnt = p.hand.filter((t) => kindOf2(t) === kindOf2(card)).length;
-        if (cnt >= 3 && this.kanCount < 4 && this.remain > 1) acts.push(PlayAction.MingGang);
-        if (cnt >= 2 && this.remain > 0) acts.push(PlayAction.Peng);
-        if (!this.sanma && seat === this.nextSeat(discarderSeat) && this.remain > 0) {
-          if (this.chiTiles(p, card)) acts.push(PlayAction.Chi);
-        }
-      }
-      if (acts.length) acts.push(PlayAction.Guo);
-      return acts;
+      const ron = this.canRon(p, card);
+      if (p.riichi || this.pendingFourKanAbort()) return offeredClaims({ ron });
+      return offeredClaims({
+        ron,
+        ponCopies: p.hand.filter((t) => kindOf22(t) === kindOf22(card)).length,
+        kanCount: this.kanCount,
+        remain: this.remain,
+        chi: !this.sanma && seat === this.nextSeat(discarderSeat) && this.remain > 0 && !!this.chiTiles(p, card)
+      });
     }
     canRon(p, card, extra = {}) {
-      if (!p.waits || !p.waits.includes(kindOf2(card))) return false;
+      if (!p.waits || !p.waits.includes(kindOf22(card))) return false;
       if (this.isFuriten(p)) return false;
       const w = calcWin(p.hand, p.melds, this.akaSet, { ...this.winOpts(p, true, card), ...extra });
       return w.isAgari && w.hasYaku;
     }
     canDiscardAfterClaim(p, action, card, used) {
-      const forbidden = this.kuikaeKinds(action, [...used, card], card);
-      return p.hand.some((tile) => !used.includes(tile) && !forbidden.has(kindOf2(tile)));
+      return canDiscardAfterCall(p.hand, action, card, used);
     }
     chiOptions(p, card) {
-      const { suit, rank } = decodeId(card);
-      if (suit === 4) return [];
-      const options = [];
-      const combos = [[rank - 2, rank - 1], [rank - 1, rank + 1], [rank + 1, rank + 2]];
-      for (const [leftRank, rightRank] of combos) {
-        if (leftRank < 1 || leftRank > 9 || rightRank < 1 || rightRank > 9) continue;
-        const left = p.hand.find((tile) => {
-          const decoded = decodeId(tile);
-          return decoded.suit === suit && decoded.rank === leftRank;
-        });
-        if (left == null) continue;
-        const right = p.hand.find((tile) => {
-          const decoded = decodeId(tile);
-          return tile !== left && decoded.suit === suit && decoded.rank === rightRank;
-        });
-        if (right != null && this.canDiscardAfterClaim(p, PlayAction.Chi, card, [left, right])) options.push([left, right]);
-      }
-      return options;
+      return chiChoices(p.hand, card);
     }
     chiTiles(p, card) {
       return this.chiOptions(p, card)[0] || null;
@@ -15608,7 +15649,7 @@
       }
       this.note("claim", `P${discarderSeat} discard ${this.cardName(card)} candidates ${all.map((c) => `P${c.seat}:${this.claimName(c.action)}`).join(" ") || "none"}`);
       for (const p of this.players) {
-        if (p.seat !== discarderSeat && (canQiang[p.seat]?.includes(PlayAction.Hu) || p.waits?.includes(kindOf2(card))) && !all.some((claim2) => claim2.seat === p.seat && claim2.action === PlayAction.Hu)) this.markPassedRon(p);
+        if (p.seat !== discarderSeat && (canQiang[p.seat]?.includes(PlayAction.Hu) || p.waits?.includes(kindOf22(card))) && !all.some((claim2) => claim2.seat === p.seat && claim2.action === PlayAction.Hu)) this.markPassedRon(p);
       }
       if (this.pendingFourKanAbort() && !all.some((claim2) => claim2.action === PlayAction.Hu)) {
         await this.closeEmptyClaimWindow();
@@ -15621,9 +15662,7 @@
         await this.continueAfterNoClaim(discarderSeat);
         return;
       }
-      const priority = (claim2) => claim2.action === PlayAction.Hu ? 4 : claim2.action === PlayAction.MingGang ? 3 : claim2.action === PlayAction.Peng ? 2 : 1;
-      const distance = (seat) => (seat - discarderSeat + this.playersN) % this.playersN;
-      all.sort((left, right) => priority(right) - priority(left) || distance(left.seat) - distance(right.seat));
+      all.sort((left, right) => compareDiscardClaims(left, right, discarderSeat, this.playersN));
       if (humanHandled && humanCanClaim && all[0].seat !== 0) {
         this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(0, PlayAction.Guo, []));
       }
@@ -15665,7 +15704,7 @@
     }
     recordPao(player, discarderSeat) {
       player.pao || (player.pao = {});
-      const tripletKinds = new Set(player.melds.filter((meld) => meld.type === "pon" || meld.type === "kan").map((meld) => kindOf2(meld.tiles[0])));
+      const tripletKinds = new Set(player.melds.filter((meld) => meld.type === "pon" || meld.type === "kan").map((meld) => kindOf22(meld.tiles[0])));
       if (player.pao.daisangen == null && [45, 46, 47].every((kind) => tripletKinds.has(kind))) {
         player.pao.daisangen = discarderSeat;
       }
@@ -15751,7 +15790,7 @@
       return Result.Succ;
     }
     canRobKan(p, tile, kind) {
-      if (!p.waits?.includes(kindOf2(tile)) || this.isFuriten(p)) return false;
+      if (!p.waits?.includes(kindOf22(tile)) || this.isFuriten(p)) return false;
       const win = calcWin(p.hand, p.melds, this.akaSet, { ...this.winOpts(p, true, tile), chankan: true });
       if (!win.isAgari || !win.hasYaku) return false;
       if (kind !== "ankan") return true;
@@ -15783,11 +15822,10 @@
         if (canQiang[seat]?.includes(PlayAction.Hu)) claims.push({ seat });
       }
       for (const p of this.players) {
-        if (p.seat !== kanSeat && (canQiang[p.seat]?.includes(PlayAction.Hu) || !winExtra.chankan && p.waits?.includes(kindOf2(tile))) && !claims.some((claim) => claim.seat === p.seat)) this.markPassedRon(p);
+        if (p.seat !== kanSeat && (canQiang[p.seat]?.includes(PlayAction.Hu) || !winExtra.chankan && p.waits?.includes(kindOf22(tile))) && !claims.some((claim) => claim.seat === p.seat)) this.markPassedRon(p);
       }
       if (!claims.length) return false;
-      const distance = (seat) => (seat - kanSeat + this.playersN) % this.playersN;
-      claims.sort((left, right) => distance(left.seat) - distance(right.seat));
+      claims.sort((left, right) => clockwiseDistance(left.seat, kanSeat, this.playersN) - clockwiseDistance(right.seat, kanSeat, this.playersN));
       if (humanHandled && humanCanClaim && claims[0].seat !== 0) {
         this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(0, PlayAction.Guo, []));
       }
@@ -15805,10 +15843,10 @@
       if (await this.resolveKanRob(seat, card, canQiang)) return;
       await this.closeEmptyClaimWindow();
       if (kind === "ankan") {
-        const tiles = this.takeTilesByKind(p, kindOf2(card), 4);
+        const tiles = this.takeTilesByKind(p, kindOf22(card), 4);
         p.melds.push({ type: "ankan", tiles });
       } else {
-        const meld = p.melds.find((item) => item.type === "pon" && kindOf2(item.tiles[0]) === kindOf2(card));
+        const meld = p.melds.find((item) => item.type === "pon" && kindOf22(item.tiles[0]) === kindOf22(card));
         p.hand.splice(p.hand.indexOf(card), 1);
         meld.type = "kan";
         meld.tiles = [...meld.tiles, card];
@@ -15856,12 +15894,12 @@
       return ind;
     }
     takeTiles(p, card, n) {
-      return this.takeTilesByKind(p, kindOf2(card), n);
+      return this.takeTilesByKind(p, kindOf22(card), n);
     }
     takeTilesByKind(p, kind, n) {
       const used = [];
       for (let i = 0; i < n; i++) {
-        const idx = p.hand.findIndex((t) => kindOf2(t) === kind);
+        const idx = p.hand.findIndex((t) => kindOf22(t) === kind);
         if (idx >= 0) used.push(p.hand.splice(idx, 1)[0]);
       }
       return used;
@@ -15909,19 +15947,10 @@
     cantPlays(p, action, meldTiles) {
       if (action !== PlayAction.Chi && action !== PlayAction.Peng) return [];
       const claimed = this.lastDiscard ? this.lastDiscard.card : null;
-      return [...this.kuikaeKinds(action, meldTiles, claimed)].filter((kind) => p.hand.some((tile) => kindOf2(tile) === kind)).map((kind) => kind * 10);
+      return [...this.kuikaeKinds(action, meldTiles, claimed)].filter((kind) => p.hand.some((tile) => kindOf22(tile) === kind)).map((kind) => kind * 10);
     }
     kuikaeKinds(action, meldTiles, claimed) {
-      const out = /* @__PURE__ */ new Set();
-      if (claimed == null || action !== PlayAction.Chi && action !== PlayAction.Peng) return out;
-      out.add(kindOf2(claimed));
-      if (action !== PlayAction.Chi || meldTiles.length !== 3) return out;
-      const claimedTile = decodeId(claimed);
-      const ranks = meldTiles.map((tile) => decodeId(tile).rank).sort((left, right) => left - right);
-      if (ranks[2] - ranks[0] !== 2) return out;
-      if (claimedTile.rank === ranks[0] && ranks[2] < 9) out.add(claimedTile.suit * 10 + ranks[2] + 1);
-      if (claimedTile.rank === ranks[2] && ranks[0] > 1) out.add(claimedTile.suit * 10 + ranks[0] - 1);
-      return out;
+      return kuikaeKinds(action, meldTiles, claimed);
     }
     // ================= Win / draw =================
     async winTsumo(seat) {
@@ -16188,8 +16217,8 @@
       const count = (indList, list) => {
         let n = 0;
         for (const ind of indList) {
-          const k = kindOf2(doraFromIndicator(ind, this.sanma));
-          n += list.filter((t) => kindOf2(t) === k).length;
+          const k = kindOf22(doraFromIndicator(ind, this.sanma));
+          n += list.filter((t) => kindOf22(t) === k).length;
         }
         return n;
       };
@@ -16452,7 +16481,7 @@
       if (this.isAllLast() && leading) return false;
       if (p.riichi) return true;
       const shanten = this.currentShanten(p);
-      const dora = p.hand.filter((tile) => this.doraKinds().has(kindOf2(tile)) || this.akaSet.has(tile)).length;
+      const dora = p.hand.filter((tile) => this.doraKinds().has(kindOf22(tile)) || this.akaSet.has(tile)).length;
       return shanten >= 2 || dora >= 2 || p.seat === this.dealerSeat && shanten >= 1;
     }
     aiClaim(seat, discarderSeat, card, can) {
@@ -16501,8 +16530,8 @@
       const proposed = { type: proposedType, tiles: [...claimTiles, card] };
       const melds = realMelds(p.melds).concat([proposed]);
       const tiles = hand.concat(melds.flatMap((meld) => meld.tiles));
-      const tripletKinds = new Set(melds.filter((meld) => meld.type === "pon" || meld.type === "kan" || meld.type === "ankan").map((meld) => kindOf2(meld.tiles[0])));
-      if (claimKind !== "chi" && this.isYakuhaiKind(p, kindOf2(card))) return true;
+      const tripletKinds = new Set(melds.filter((meld) => meld.type === "pon" || meld.type === "kan" || meld.type === "ankan").map((meld) => kindOf22(meld.tiles[0])));
+      if (claimKind !== "chi" && this.isYakuhaiKind(p, kindOf22(card))) return true;
       if ([...tripletKinds].some((kind) => this.isYakuhaiKind(p, kind))) return true;
       const decoded = tiles.map(decodeId);
       if (decoded.every(({ suit, rank }) => suit !== 4 && rank >= 2 && rank <= 8)) return true;
@@ -16510,7 +16539,7 @@
       if (suits.size <= 1) return true;
       if (melds.every((meld) => meld.type !== "chi")) {
         const counts = /* @__PURE__ */ new Map();
-        for (const tile of hand) counts.set(kindOf2(tile), (counts.get(kindOf2(tile)) || 0) + 1);
+        for (const tile of hand) counts.set(kindOf22(tile), (counts.get(kindOf22(tile)) || 0) + 1);
         const pairOrTriplet = [...counts.values()].filter((count) => count >= 2).length;
         if (pairOrTriplet + melds.length >= 4) return true;
       }
@@ -16519,9 +16548,9 @@
     worthOpening(p, card, kind, used = []) {
       if (!this.hasOpenYakuRoute(p, card, kind, used)) return false;
       const current = this.currentShanten(p);
-      if (kind === "pon" && this.isYakuhaiKind(p, kindOf2(card))) return true;
+      if (kind === "pon" && this.isYakuhaiKind(p, kindOf22(card))) return true;
       const doraKinds = this.doraKinds();
-      const dora = p.hand.filter((tile) => doraKinds.has(kindOf2(tile)) || this.akaSet.has(tile)).length;
+      const dora = p.hand.filter((tile) => doraKinds.has(kindOf22(tile)) || this.akaSet.has(tile)).length;
       return current <= resolveStyle(this, p.seat).callReach || dora >= 2;
     }
     shantenAfterClaim(p, card, kind, chiTiles = null) {
@@ -16530,7 +16559,7 @@
       if (kind === "pon") {
         const used = [];
         for (let i = 0; i < 2; i++) {
-          const idx = hand.findIndex((t) => kindOf2(t) === kindOf2(card));
+          const idx = hand.findIndex((t) => kindOf22(t) === kindOf22(card));
           if (idx >= 0) used.push(hand.splice(idx, 1)[0]);
         }
         if (used.length < 2) return 99;
@@ -16559,7 +16588,7 @@
       const out = [];
       const seen = /* @__PURE__ */ new Set();
       for (const t of p.hand) {
-        if (kindOf2(t) === kindOf2(card) && !seen.has(t)) {
+        if (kindOf22(t) === kindOf22(card) && !seen.has(t)) {
           out.push(t);
           seen.add(t);
         }

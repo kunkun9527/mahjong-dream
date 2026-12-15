@@ -1,3 +1,4 @@
+import { offeredClaims, canDiscardAfterCall, chiChoices, kuikaeKinds, clockwiseDistance, compareDiscardClaims, fourKanAbort, fourFirstWinds } from './riichi_action_rules.mjs';
 import { tileId, decodeId, toRiichi, doraFromIndicator, buildWall, shuffle, tileName } from './tiles.mjs';
 import { tileIndex, indexToTileId, countsOf, shantenOfCounts, waitsOfCounts, discardOptionsOfCounts } from './shanten.mjs';
 import { normalizeAiLevel, resolveStyle, chooseDiscardByPolicy, shouldFoldHand, claimPolicy, riichiPolicy, createDecisionBudget } from './riichi_ai_policy.mjs';
@@ -1029,14 +1030,7 @@ var GameEngine = class {
     await this.resolveClaims(seat, card, canQiang);
   }
   checkSiFengLianDa() {
-    if (!this.firstGoAround) return false;
-    const n = this.playersN;
-    if (n !== 4) return false;
-    const firsts = this.players.map((p) => p.discards[0]);
-    if (firsts.some((t) => t == null)) return false;
-    if (this.players.some((p) => p.discards.length !== 1 || p.melds.length)) return false;
-    const kinds = firsts.map(kindOf2);
-    return kinds.every((k) => k >= 41 && k <= 44 && k === kinds[0]);
+    return fourFirstWinds(this.firstGoAround, this.playersN, this.players);
   }
   buildPlayCard(seat, card, action, isMoQie, canQiang) {
     return {
@@ -1058,23 +1052,19 @@ var GameEngine = class {
   }
   // ================= Calls =================
   pendingFourKanAbort() {
-    return this.kanCount === 4
-      && !this.players.some((p) => p.melds.filter((meld) => meld.type === "kan" || meld.type === "ankan").length === 4);
+    return fourKanAbort(this.kanCount, this.players);
   }
   claimActions(seat, discarderSeat, card) {
     const p = this.players[seat];
-    const acts = [];
-    if (this.canRon(p, card)) acts.push(PlayAction.Hu);
-    if (!p.riichi && !this.pendingFourKanAbort()) {
-      const cnt = p.hand.filter((t) => kindOf2(t) === kindOf2(card)).length;
-      if (cnt >= 3 && this.kanCount < 4 && this.remain > 1) acts.push(PlayAction.MingGang);
-      if (cnt >= 2 && this.remain > 0) acts.push(PlayAction.Peng);
-      if (!this.sanma && seat === this.nextSeat(discarderSeat) && this.remain > 0) {
-        if (this.chiTiles(p, card)) acts.push(PlayAction.Chi);
-      }
-    }
-    if (acts.length) acts.push(PlayAction.Guo);
-    return acts;
+    const ron = this.canRon(p, card);
+    if (p.riichi || this.pendingFourKanAbort()) return offeredClaims({ ron });
+    return offeredClaims({
+      ron,
+      ponCopies: p.hand.filter(t => kindOf2(t) === kindOf2(card)).length,
+      kanCount: this.kanCount,
+      remain: this.remain,
+      chi: !this.sanma && seat === this.nextSeat(discarderSeat) && this.remain > 0 && !!this.chiTiles(p, card),
+    });
   }
   canRon(p, card, extra = {}) {
     if (!p.waits || !p.waits.includes(kindOf2(card))) return false;
@@ -1083,28 +1073,10 @@ var GameEngine = class {
     return w.isAgari && w.hasYaku;
   }
   canDiscardAfterClaim(p, action, card, used) {
-    const forbidden = this.kuikaeKinds(action, [...used, card], card);
-    return p.hand.some((tile) => !used.includes(tile) && !forbidden.has(kindOf2(tile)));
+    return canDiscardAfterCall(p.hand, action, card, used);
   }
   chiOptions(p, card) {
-    const { suit, rank } = decodeId(card);
-    if (suit === 4) return [];
-    const options = [];
-    const combos = [[rank - 2, rank - 1], [rank - 1, rank + 1], [rank + 1, rank + 2]];
-    for (const [leftRank, rightRank] of combos) {
-      if (leftRank < 1 || leftRank > 9 || rightRank < 1 || rightRank > 9) continue;
-      const left = p.hand.find((tile) => {
-        const decoded = decodeId(tile);
-        return decoded.suit === suit && decoded.rank === leftRank;
-      });
-      if (left == null) continue;
-      const right = p.hand.find((tile) => {
-        const decoded = decodeId(tile);
-        return tile !== left && decoded.suit === suit && decoded.rank === rightRank;
-      });
-      if (right != null && this.canDiscardAfterClaim(p, PlayAction.Chi, card, [left, right])) options.push([left, right]);
-    }
-    return options;
+    return chiChoices(p.hand, card);
   }
   chiTiles(p, card) {
     return this.chiOptions(p, card)[0] || null;
@@ -1156,9 +1128,7 @@ var GameEngine = class {
       await this.continueAfterNoClaim(discarderSeat);
       return;
     }
-    const priority = (claim) => claim.action === PlayAction.Hu ? 4 : claim.action === PlayAction.MingGang ? 3 : claim.action === PlayAction.Peng ? 2 : 1;
-    const distance = (seat) => (seat - discarderSeat + this.playersN) % this.playersN;
-    all.sort((left, right) => priority(right) - priority(left) || distance(left.seat) - distance(right.seat));
+    all.sort((left, right) => compareDiscardClaims(left, right, discarderSeat, this.playersN));
     // A human who offered a claim but lost it (a ron, or a nearer/higher claim) still needs the pass
     // announcement: their client closes its own buttons only on NtfQiangCard{seat: me, action: Guo}.
     if (humanHandled && humanCanClaim && all[0].seat !== 0) {
@@ -1330,8 +1300,8 @@ var GameEngine = class {
         && !claims.some((claim) => claim.seat === p.seat)) this.markPassedRon(p);
     }
     if (!claims.length) return false;
-    const distance = (seat) => (seat - kanSeat + this.playersN) % this.playersN;
-    claims.sort((left, right) => distance(left.seat) - distance(right.seat));
+    claims.sort((left, right) => clockwiseDistance(left.seat, kanSeat, this.playersN)
+      - clockwiseDistance(right.seat, kanSeat, this.playersN));
     // Same as a lost ron on a discard: tell the human their window is over so the client drops its buttons.
     if (humanHandled && humanCanClaim && claims[0].seat !== 0) {
       this.emit(RiichiMsg.ENtfQiangCard, this.buildQiang(0, PlayAction.Guo, []));
@@ -1461,16 +1431,7 @@ var GameEngine = class {
       .map((kind) => kind * 10);
   }
   kuikaeKinds(action, meldTiles, claimed) {
-    const out = new Set();
-    if (claimed == null || (action !== PlayAction.Chi && action !== PlayAction.Peng)) return out;
-    out.add(kindOf2(claimed));
-    if (action !== PlayAction.Chi || meldTiles.length !== 3) return out;
-    const claimedTile = decodeId(claimed);
-    const ranks = meldTiles.map((tile) => decodeId(tile).rank).sort((left, right) => left - right);
-    if (ranks[2] - ranks[0] !== 2) return out;
-    if (claimedTile.rank === ranks[0] && ranks[2] < 9) out.add(claimedTile.suit * 10 + ranks[2] + 1);
-    if (claimedTile.rank === ranks[2] && ranks[0] > 1) out.add(claimedTile.suit * 10 + ranks[0] - 1);
-    return out;
+    return kuikaeKinds(action, meldTiles, claimed);
   }
   // ================= Win / draw =================
   async winTsumo(seat) {
