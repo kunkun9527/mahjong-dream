@@ -12536,14 +12536,12 @@
       const calculator = new import_riichi.default(str.toLowerCase());
       const calcFu = calculator.calcFu;
       calculator.calcFu = function() {
-        calcFu.call(this);
-        if (this.tmpResult.yaku["\u4E03\u5BFE\u5B50"] || this.tmpResult.yaku["\u5E73\u548C"]) return;
+        if (this.tmpResult.yaku["\u4E03\u5BFE\u5B50"] || this.tmpResult.yaku["\u5E73\u548C"]) return calcFu.call(this);
         const concealedPattern = this.currentPattern.slice(0, this.currentPattern.length - this.furo.length);
         const runs = concealedPattern.filter((group) => Array.isArray(group) && group.length === 3 && group[0] !== group[1]);
         const edgeWait = runs.some((group) => group[2] === this.agari && group[0][0] === "1" || group[0] === this.agari && group[2][0] === "9");
         const countedWait = concealedPattern.some((group) => typeof group === "string" && group === this.agari) || runs.some((group) => group[1] === this.agari);
-        if (!edgeWait || countedWait) return;
-        let fu = 20 + (!this.isTsumo && this.isMenzen() ? 10 : 0) + (this.isTsumo ? 2 : 0) + 2;
+        let fu = 20 + (!this.isTsumo && this.isMenzen() ? 10 : 0) + (this.isTsumo ? 2 : 0) + (edgeWait || countedWait ? 2 : 0);
         for (const group of this.currentPattern) {
           if (typeof group === "string") {
             if (group[1] === "z") for (const rank of [this.bakaze, this.jikaze, 5, 6, 7]) {

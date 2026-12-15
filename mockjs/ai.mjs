@@ -58,12 +58,11 @@ function calcWin(concealedIds, melds, akaSet, opts = {}) {
   let res;
   try {
     const calculator = new Riichi(str.toLowerCase());
-    // riichi 1.2.0's calcFu compares the edge-wait tile with the hasAgariFu boolean, missing
-    // the two-fu cases of 12 waiting on 3 / 89 waiting on 7. Only fix the affected decompositions, and compute points before choosing the best.
+    // The upstream fu calculation checks open sequences for wait fu and misses edge waits.
+    // Compute wait fu only from the concealed decomposition, while still scoring all sets.
     const calcFu = calculator.calcFu;
     calculator.calcFu = function () {
-      calcFu.call(this);
-      if (this.tmpResult.yaku['七対子'] || this.tmpResult.yaku['平和']) return;
+      if (this.tmpResult.yaku['七対子'] || this.tmpResult.yaku['平和']) return calcFu.call(this);
       // currentPattern ends with a completed open meld, so its tiles cannot be used to judge the current wait.
       const concealedPattern = this.currentPattern.slice(0, this.currentPattern.length - this.furo.length);
       const runs = concealedPattern.filter((group) => Array.isArray(group)
@@ -72,9 +71,8 @@ function calcWin(concealedIds, melds, akaSet, opts = {}) {
         || group[0] === this.agari && group[2][0] === '9');
       const countedWait = concealedPattern.some((group) => typeof group === 'string' && group === this.agari)
         || runs.some((group) => group[1] === this.agari);
-      if (!edgeWait || countedWait) return;
-      // The original result is already rounded up, so two fu cannot be added directly; recompute the un-rounded fu count from the current library's meld representation.
-      let fu = 20 + (!this.isTsumo && this.isMenzen() ? 10 : 0) + (this.isTsumo ? 2 : 0) + 2;
+      let fu = 20 + (!this.isTsumo && this.isMenzen() ? 10 : 0) + (this.isTsumo ? 2 : 0)
+        + (edgeWait || countedWait ? 2 : 0);
       for (const group of this.currentPattern) {
         if (typeof group === 'string') {
           if (group[1] === 'z') for (const rank of [this.bakaze, this.jikaze, 5, 6, 7]) {

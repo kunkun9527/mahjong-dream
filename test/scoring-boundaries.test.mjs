@@ -63,6 +63,7 @@ for (const [name, hand, opts, han, fu, points] of [
   ['Open chi does not turn closed shanpon into penchan', '33m111p789s55p3m', { melds: [{ type: 'chi', tiles: tiles('123m') }], haidi: true }, 1, 30, 1000],
   ['Open chi present but closed penchan still adds 2 fu', '12s222p55z333p3s', { melds: [{ type: 'chi', tiles: tiles('123m') }], haidi: true }, 1, 40, 1300],
   ['Open middle-tile chi does not suppress 2 fu from a true closed penchan', '12s222p55z333p3s', { melds: [{ type: 'chi', tiles: tiles('234s') }], haidi: true }, 1, 40, 1300],
+  ['Open middle-tile chi cannot add false wait fu to a closed ryanmen', '56m111p678s55z4m', { melds: [{ type: 'chi', tiles: tiles('345m') }], haidi: true }, 1, 30, 1000],
   ['Terminal closed kan 32 fu and menzen ron', '456m234p55p789s', { melds: [{ type: 'ankan', tiles: tiles('1111m') }], riichi: true }, 1, 70, 2300],
   ['Simple open kan 8 fu', '456m234p55p789s', { melds: [{ type: 'kan', tiles: tiles('2222m') }], haidi: true }, 1, 30, 1000],
   ['Open penchan and open kan triplets add up, then round up again', '12s55p3s', { haidi: true, melds: [
